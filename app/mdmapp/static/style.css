@@ -58,7 +58,12 @@ tr.win td{background:#eaf6fd}.pill.win{background:#d4edfb;color:#075985}section.
 /* responsive: wide tables scroll inside their card (no <thead> in the templates, so the implicit tbody is the table) */
 table{display:block;overflow-x:auto}table>tbody{display:table;width:100%;border-collapse:collapse}
 .row input,.row select,.row label{max-width:100%}code{overflow-wrap:anywhere}pre{overflow-x:auto}
-@media (max-width:900px){header{flex-wrap:wrap;gap:6px 16px;padding:10px 16px}header nav{order:3;flex:1 0 100%;flex-wrap:wrap;gap:4px 14px;padding:2px 0}
-nav a,header>a,header button.link{white-space:nowrap}.tabs{overflow-x:auto;white-space:nowrap}}
+/* mobile menu: CSS-only toggle (the CSP allows no inline script) - on desktop the wrapper is transparent */
+header input.navtoggle{position:absolute;width:1px;height:1px;opacity:0;margin:0}.navbtn{display:none}.navmenu{display:contents}
+@media (max-width:900px){header{flex-wrap:wrap;padding:10px 16px}.navbtn{display:block;margin-left:auto;padding:2px 10px;font-size:22px;line-height:1.2;cursor:pointer;border-radius:6px;user-select:none}
+header input.navtoggle:focus-visible+.navbtn{outline:2px solid #fff}header input.navtoggle:checked+.navbtn{background:rgba(255,255,255,.12)}
+.navmenu{display:none;flex:1 0 100%;flex-direction:column;padding:6px 0 2px}header input.navtoggle:checked~.navmenu{display:flex}
+.navmenu nav{flex-direction:column;gap:0;border-bottom:1px solid rgba(255,255,255,.15);margin-bottom:4px;padding-bottom:4px}
+.navmenu a,.navmenu button.link{display:block;padding:9px 4px;text-align:left}header .navmenu .navright{margin-left:0}.navmenu form{display:block}.tabs{overflow-x:auto;white-space:nowrap}}
 @media (max-width:640px){main{margin:12px auto;padding:0 10px}.card{padding:14px}.narrow{margin:24px auto}h1{font-size:20px}
 dl.grid{grid-template-columns:auto 1fr}th{white-space:nowrap}input,select,textarea{font-size:16px}.facts{gap:10px 20px}}
