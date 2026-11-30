@@ -29,6 +29,9 @@ omdm lock "Tom's MacBook" --message "Please call IT" --phone "+41 44 000 00 00" 
 omdm restart ACC-PC01
 omdm unlock ACC-PC01               # Windows
 omdm cancel ACC-PC01 --command 46d7778a    # cancel a queued Windows command (ID from `omdm show`)
+omdm hotspot "Lea's iPhone" off   # Personal Hotspot on|off (iPhone/iPad with SIM)
+omdm roaming "Lea's iPhone" off   # data roaming on|off
+omdm bluetooth "Anna's MacBook" off   # Bluetooth on|off (Mac; supervised iPhone/iPad)
 ```
 
 Lock, restart and shut down ask you to type the device name; `--yes` skips that (for scripts).

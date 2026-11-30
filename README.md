@@ -13,6 +13,7 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 - Detailed inventory: OS version (flags missing updates - Apple's feed for Macs/iPhones, Microsoft's release health for Windows), storage, FileVault / BitLocker, firewall, Defender, TPM, network adapters, installed apps …
 - Actions: lock, restart, shut down, erase, refresh inventory, unenroll – one device or many at once
 - Windows: lock by blocking sign-in, restart, wipe, cancel queued commands
+- iPhone data roaming and Personal Hotspot on/off, Bluetooth on/off for Macs
 
 **Configuration**
 - Profile library with templates: passcode, all of Apple's restrictions, Wi-Fi (incl. WPA2/3 Enterprise), certificates, VPN (IKEv2, WireGuard), mail, Exchange, notifications, web clips, firewall, screen lock, automatic updates, custom `.mobileconfig`

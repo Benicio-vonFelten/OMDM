@@ -10,6 +10,7 @@ Uses the REST API with an API token (Admins -> API tokens). Only Python 3.8+ is 
   omdm apps --search zoom
   omdm lock "Tom's MacBook" --message "Please call IT" --phone "+41 44 000 00 00"
   omdm restart ACC-PC01
+  omdm hotspot "Lea's iPhone" off     # also: roaming on|off (iPhone with SIM), bluetooth on|off (Mac)
 
 Actions need a token with "read + actions". Erase and unenroll are only in the web interface (2FA).
 """
@@ -29,6 +30,8 @@ VERSION = "1.0"
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "omdm", "config")
 ACTIONS = {"refresh": "Refresh inventory", "lock": "Lock", "unlock": "Unlock (Windows)", "restart": "Restart",
            "shutdown": "Shut down", "cancel": "Cancel a queued command (Windows)"}
+SWITCHES = {"roaming": "Data roaming (iPhone/iPad with SIM)", "hotspot": "Personal Hotspot (iPhone/iPad with SIM)",
+            "bluetooth": "Bluetooth (Mac; supervised iPhone/iPad)"}
 PLATFORMS = {"mac": "macos", "macos": "macos", "ios": "ios", "iphone": "ios", "ipad": "ios", "windows": "windows",
              "win": "windows"}
 STATES = {"on": ("reachable", "green"), "sleep": ("asleep", "yellow"), "off": ("offline", "grey")}
@@ -188,6 +191,14 @@ def cmd_show(a):
               (("no: " + "; ".join(d.get("compliance_issues") or []), "red") if d.get("compliant") is False else "-")),
              ("Location", ", ".join(x for x in (loc.get("city"), loc.get("country")) if x) + " (from IP)" if loc else "-"),
              ("Apps", str(len(d.get("apps") or []))), ("Profiles", str(len(d.get("profiles") or [])))]
+    onoff = {True: ("on", "green"), False: ("off", "grey")}
+    if "data_roaming" in d:
+        facts.append(("Data roaming", onoff.get(d["data_roaming"], "not reported")))
+        facts.append(("Hotspot", onoff.get(d["personal_hotspot"], "not reported")))
+    if "bluetooth_last_set" in d:
+        bt = d["bluetooth_last_set"]
+        facts.append(("Bluetooth", f"{'on' if bt['on'] else 'off'} (set by OMDM {ago(bt['when'])})" if bt
+                      else "unknown (Apple doesn't report it)"))
     w = max(len(k) for k, _ in facts)
     for k, v in facts:
         if v:
@@ -217,6 +228,8 @@ def cmd_action(a):
     cfg = load_config()
     d = find_device(a.device, cfg)
     body = {}
+    if a.action in SWITCHES:
+        a.action = f"{a.action}-{a.state}"
     if a.action == "lock":
         body = {"confirm": True, "message": a.message or "", "phone": a.phone or ""}
     if a.action == "cancel":
@@ -228,7 +241,7 @@ def cmd_action(a):
             raise Fail(f'command "{a.command}" not found (or not unique)')
         body = {"cmd": full[0]}
     if not a.yes:
-        what = f"{ACTIONS[a.action]} {d['display_name']} ({d['platform']}, {d.get('model') or '?'})"
+        what = f"{ACTIONS.get(a.action, a.action)} {d['display_name']} ({d['platform']}, {d.get('model') or '?'})"
         if a.action in ("lock", "restart", "shutdown"):
             if not sys.stdin.isatty():
                 raise Fail(f"{what}: add --yes to confirm (no terminal to ask)")
@@ -271,6 +284,11 @@ def main(argv=None):
             s.add_argument("--phone", help="phone number on the lock screen")
         if name == "cancel":
             s.add_argument("--command", help="command ID from: omdm show DEVICE")
+        s.set_defaults(fn=cmd_action, action=name)
+    for name, text in SWITCHES.items():
+        s = sub.add_parser(name, help=f"turn {text} on or off")
+        s.add_argument("device"), s.add_argument("state", choices=["on", "off"])
+        s.add_argument("--yes", "-y", action="store_true", help="(no confirmation needed)")
         s.set_defaults(fn=cmd_action, action=name)
     a = p.parse_args(argv)
     try:

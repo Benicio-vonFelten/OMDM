@@ -6,6 +6,9 @@
   recent commands, app inventory, refresh / lock / restart / shut down / Windows unlock and cancel
 - API tokens can be **read-only** or **read + actions**; new `POST /api/v1/devices/<udid>/actions/<action>`
   (erase and unenroll stay in the web interface with 2FA); device details include the last 20 commands
+- **Connectivity switches**: data roaming and Personal Hotspot on/off for iPhones/iPads with a SIM (current state
+  shown), Bluetooth on/off for Macs and supervised iPhones/iPads (Apple doesn't report Bluetooth, so OMDM shows what
+  it last set). On the device page, in the API and as `omdm roaming|hotspot|bluetooth DEVICE on|off`
 - Fix: the API reported Windows PCs with BitLocker as not encrypted
 
 ## 1.2.1 – 2026-11-30

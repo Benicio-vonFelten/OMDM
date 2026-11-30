@@ -120,6 +120,9 @@ def _apple(c, now, row, status="approved", lib=None):
             "IsSupervised": False, "IsActivationLockEnabled": False, "IsDeviceLocatorServiceEnabled": True,
             "WiFiMAC": "02:00:5e:10:" + hashlib.sha256(key.encode()).hexdigest()[:2] + ":01"}
     if ios:
+        if key.startswith("iphone"):                     # made-up SIM data (all-zero IMEI)
+            info.update(IMEI="00 000000 000000 0", CellularTechnology=3, DataRoamingEnabled=False,
+                        PersonalHotspotEnabled="anna" in key)
         info.update(BatteryLevel=0.72, IsCloudBackupEnabled=True, LastCloudBackupDate=_iso(now - 9 * HOUR),
                     IsRoaming=False, CurrentCarrierNetwork="Swisscom" if "anna" in key else "Sunrise",
                     SubscriberCarrierNetwork="Swisscom" if "anna" in key else "Sunrise",

@@ -98,6 +98,22 @@
 {% if not ios %}<form method="post" action="/admin/devices/{{ d.udid }}/autoupdate">{{ csrf() }}<button>Turn on automatic updates</button></form>{% endif %}
 </div>{% if not ios %}<p class="note">Forcing a macOS update needs a supervised Mac (Apple Business Manager). "Automatic updates" makes the Mac install updates by itself.</p>{% endif %}{% endif %}</section>
 
+{% macro toggle(action, on) %}{% if sess.role != "viewer" %}<form method="post" action="/admin/devices/{{ d.udid }}/{{ action }}-{{ 'off' if on else 'on' }}" class="inline">{{ csrf() }}<button class="small">Turn {{ 'off' if on else 'on' }}</button></form>{% endif %}{% endmacro %}
+{% macro state(v) %}{% if v is none %}<span class="note">not reported yet</span>{% else %}<b>{{ 'on' if v else 'off' }}</b>{% endif %}{% endmacro %}
+<section class="card"><h2>Connectivity</h2><table class="kvtable">
+{% if ios and cellular %}
+<tr><td>Data roaming</td><td>{{ state(info.DataRoamingEnabled) }} {{ toggle("roaming", info.DataRoamingEnabled) }}</td></tr>
+<tr><td>Personal Hotspot</td><td>{{ state(info.PersonalHotspotEnabled) }} {{ toggle("hotspot", info.PersonalHotspotEnabled) }}</td></tr>
+{% endif %}
+{% if not ios or sup %}<tr><td>Bluetooth</td><td>{% if bt %}<b>{{ 'on' if bt.on else 'off' }}</b> <span class="note">last set by OMDM {{ bt.when|ago }}{% if bt.status != 'Acknowledged' %} - {{ bt.status }}{% endif %}</span>{% else %}<span class="note">unknown (Apple doesn't report it)</span>{% endif %}
+{% if sess.role != "viewer" %}<form method="post" action="/admin/devices/{{ d.udid }}/bluetooth-on" class="inline">{{ csrf() }}<button class="small">Turn on</button></form>
+<form method="post" action="/admin/devices/{{ d.udid }}/bluetooth-off" class="inline">{{ csrf() }}<button class="small">Turn off</button></form>{% endif %}</td></tr>{% endif %}
+</table>
+{% if ios and not cellular %}<p class="note">No SIM card reported - data roaming and Personal Hotspot don't apply.</p>{% endif %}
+{% if ios and not sup %}<p class="note">Bluetooth can only be switched on supervised iPhones/iPads. Apple has no command to turn Wi-Fi or mobile data off.</p>{% endif %}
+{% if not ios %}<p class="note">Apple doesn't report whether Bluetooth is on - OMDM shows what it last set. The user can still change it on the Mac.</p>{% endif %}
+</section>
+
 <section class="card"><h2>Wi-Fi</h2>
 {% if nets %}<form method="post" action="/admin/devices/{{ d.udid }}/wifi" class="row">{{ csrf() }}
 <select name="network">{% for n in nets %}<option value="{{ n.id }}">{{ n.name }} ({{ n.ssid }})</option>{% endfor %}</select><button>Add to this Mac</button></form>

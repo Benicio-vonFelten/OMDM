@@ -697,7 +697,8 @@ def _device(c, udid):
 
 
 def _device_ctx(c, udid):
-    return dict(d=_device(c, udid),
+    d = _device(c, udid)
+    return dict(d=d, bt=bluetooth_last(c, udid), cellular=has_cellular(d),
                 cmds=c.execute("SELECT * FROM commands WHERE udid=? ORDER BY created DESC LIMIT 50", (udid,)).fetchall(),
                 pkgs=c.execute("SELECT id, name, version FROM packages ORDER BY name").fetchall(),
                 nets=c.execute("SELECT id, name, ssid FROM wifi_networks ORDER BY name").fetchall(),
@@ -770,6 +771,23 @@ def _supervised(d):
     return bool((db.jload(d["info"], {}) or {}).get("IsSupervised"))
 
 
+TOGGLES = {"roaming-on": ("DataRoaming", True), "roaming-off": ("DataRoaming", False),
+           "hotspot-on": ("PersonalHotspot", True), "hotspot-off": ("PersonalHotspot", False),
+           "bluetooth-on": ("Bluetooth", True), "bluetooth-off": ("Bluetooth", False)}
+
+
+def has_cellular(d):
+    info = db.jload(d["info"], {}) or {}
+    return bool(info.get("IMEI") or info.get("ICCID") or info.get("MEID") or info.get("CellularTechnology"))
+
+
+def bluetooth_last(c, udid):
+    """Bluetooth can't be read from the device: -> {"on": bool, "when": ts, "status": ...} of the last switch."""
+    r = c.execute("""SELECT summary, status, updated, created FROM commands WHERE udid=? AND request_type='Settings'
+                     AND summary LIKE 'Bluetooth %' ORDER BY created DESC LIMIT 1""", (udid,)).fetchone()
+    return {"on": r["summary"].endswith(" on"), "when": r["updated"] or r["created"], "status": r["status"]} if r else None
+
+
 def build_items(action, form, d):
     """-> (items, secret_kind, need_approved). items = [(request_type, cmd, summary)]."""
     plat = d["platform"] or "macos"
@@ -777,6 +795,16 @@ def build_items(action, form, d):
         return commands.inventory(plat), None, False
     if action in ("restart", "shutdown") and plat == "ios" and not _supervised(d):
         raise Unsupported("iPhones/iPads can only be restarted or shut down when supervised (Apple Business Manager)")
+    if action in TOGGLES:
+        item, on = TOGGLES[action]
+        if item in ("DataRoaming", "PersonalHotspot") and (plat != "ios" or not has_cellular(d)):
+            raise Unsupported("only for iPhones/iPads with a SIM")
+        if item == "Bluetooth" and plat == "ios" and not _supervised(d):
+            raise Unsupported("Apple only allows switching Bluetooth on supervised iPhones/iPads")
+        if item == "Bluetooth" and plat not in ("ios", "macos"):
+            raise Unsupported("not available")
+        # then ask for fresh device information, so the page shows the new state
+        return [commands.setting(item, on), commands.device_information(plat)], None, True
     if action == "restart":
         return [commands.restart(True)], None, True
     if action == "shutdown":

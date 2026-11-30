@@ -86,6 +86,16 @@ def shutdown():
     return "ShutDownDevice", {"RequestType": "ShutDownDevice"}, "Shut down"
 
 
+SETTING_NAMES = {"DataRoaming": "Data roaming", "PersonalHotspot": "Personal Hotspot", "Bluetooth": "Bluetooth"}
+
+
+def setting(item, enabled):
+    """Settings command (apple/device-management settings.yaml): DataRoaming / PersonalHotspot (iPhone/iPad),
+    Bluetooth (Mac; iPhone/iPad only when supervised)."""
+    return ("Settings", {"RequestType": "Settings", "Settings": [{"Item": item, "Enabled": bool(enabled)}]},
+            f"{SETTING_NAMES[item]} {'on' if enabled else 'off'}")
+
+
 def install_profile(profile_bytes, summary):
     return "InstallProfile", {"RequestType": "InstallProfile", "Payload": profile_bytes}, summary
 

@@ -1341,6 +1341,40 @@ def test_api_actions_and_cli(client, tmp_path):
     text = out.getvalue()
     assert "CLI-PC" in text and "queued" in text and "cli-mac" not in text.split("show")[0]
     assert cli.main(["show", "nothing-matches-this"]) == 1
+    # switches: data roaming / hotspot (iPhone with SIM), Bluetooth (Mac; supervised iPhone)
+    phone, pad = "CLI-IPHONE-0001", "CLI-IPAD-0001"
+    _add_dev(phone, "ios", "cli-phone", info={"IMEI": "00 000000 000000 0", "DataRoamingEnabled": True,
+                                              "PersonalHotspotEnabled": False})
+    _add_dev(pad, "ios", "cli-pad", info={})
+    SENT.clear()
+    r = client.post(f"/api/v1/devices/{phone}/actions/roaming-off", headers=act)
+    assert r.status_code == 200
+    assert SENT[0][1]["Command"]["Settings"] == [{"Item": "DataRoaming", "Enabled": False}]
+    assert SENT[1][1]["Command"]["RequestType"] == "DeviceInformation"          # fresh state afterwards
+    assert client.post(f"/api/v1/devices/{pad}/actions/hotspot-on", headers=act).status_code == 409   # no SIM
+    assert client.post(f"/api/v1/devices/{mac}/actions/roaming-on", headers=act).status_code == 409   # Mac
+    assert "supervised" in client.post(f"/api/v1/devices/{phone}/actions/bluetooth-off", headers=act).json()["error"]
+    assert client.post(f"/api/v1/devices/{win}/actions/bluetooth-off", headers=act).status_code == 409
+    SENT.clear()
+    assert client.post(f"/api/v1/devices/{mac}/actions/bluetooth-off", headers=act).status_code == 200
+    assert SENT[0][1]["Command"]["Settings"] == [{"Item": "Bluetooth", "Enabled": False}]
+    j = client.get(f"/api/v1/devices/{mac}", headers=read).json()
+    assert j["bluetooth_last_set"]["on"] is False and "data_roaming" not in j
+    j = client.get(f"/api/v1/devices/{phone}", headers=read).json()
+    assert j["data_roaming"] is True and j["personal_hotspot"] is False
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert cli.main(["hotspot", "cli-phone", "on"]) == 0
+        assert cli.main(["show", "cli-phone"]) == 0
+    assert "queued" in out.getvalue() and "Hotspot" in out.getvalue()
+    csrf = login(client)
+    page = client.get(f"/admin/devices/{phone}", headers=LAN).text
+    assert "Data roaming" in page and "Personal Hotspot" in page and f"/admin/devices/{phone}/hotspot-on" in page
+    assert "can only be switched on supervised" in page
+    page = client.get(f"/admin/devices/{mac}", headers=LAN).text
+    assert "last set by OMDM" in page and f"/admin/devices/{mac}/bluetooth-on" in page and "Data roaming" not in page
+    r = client.post(f"/admin/devices/{phone}/hotspot-off", headers=LAN, data={"csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303
 
 
 def test_update_available_note(client):

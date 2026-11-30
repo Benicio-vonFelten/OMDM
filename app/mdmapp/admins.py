@@ -235,7 +235,14 @@ def api_device(request: Request, udid: str):
     out = _device_json(d, compliance.settings())
     out["apps"] = db.jload(d["apps"], []) or []
     out["profiles"] = db.jload(d["profiles"], []) or []
+    from .web import bluetooth_last, has_cellular
+    info = db.jload(d["info"], {}) or {}
+    if (d["platform"] or "") == "ios" and has_cellular(d):
+        out["data_roaming"] = info.get("DataRoamingEnabled")
+        out["personal_hotspot"] = info.get("PersonalHotspotEnabled")
     with db.conn() as c:
+        if (d["platform"] or "macos") in ("macos", "ios"):
+            out["bluetooth_last_set"] = bluetooth_last(c, udid)
         out["commands"] = [{"id": r["uuid"], "type": r["request_type"], "summary": r["summary"], "status": r["status"],
                             "by": r["created_by"], "created": r["created"], "updated": r["updated"]}
                            for r in c.execute("SELECT * FROM commands WHERE udid=? ORDER BY created DESC LIMIT 20", (udid,))]
@@ -252,7 +259,8 @@ def api_apps(request: Request):
 
 # ---------------- API: everyday device actions (actions tokens only) ----------------
 # Erase, unenroll and remove stay in the web interface (typed device name + fresh 2FA code).
-API_ACTIONS = {"refresh", "lock", "unlock", "restart", "shutdown", "cancel"}
+API_ACTIONS = {"refresh", "lock", "unlock", "restart", "shutdown", "cancel", "roaming-on", "roaming-off",
+               "hotspot-on", "hotspot-off", "bluetooth-on", "bluetooth-off"}
 
 
 @app.post("/api/v1/devices/{udid}/actions/{action}")
