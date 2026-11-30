@@ -55,3 +55,10 @@ tr.win td{background:#eaf6fd}.pill.win{background:#d4edfb;color:#075985}section.
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}.grid2>.card{margin:0 0 16px}@media(max-width:900px){.grid2{grid-template-columns:1fr}}details.card{padding:12px 20px}
 .wpresults{max-height:560px;overflow:auto;margin:8px 0 14px}.wpitem{border:1px solid #e2e5ea;border-radius:8px;padding:10px 12px;margin:0 0 8px}.wpitem .wphead{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.wpitem .note{margin:4px 0}.wpitem select,.wpitem input{max-width:520px}.wpselected{list-style:none;padding:0;margin:0}.wpselected li{padding:6px 0;border-bottom:1px solid #eef0f4}
 .demobar{margin:0;padding:7px 16px;background:#fff7d6;border-bottom:1px solid #f0d77a;font-size:13px;text-align:center}.demobar a{font-weight:600}
+/* responsive: wide tables scroll inside their card (no <thead> in the templates, so the implicit tbody is the table) */
+table{display:block;overflow-x:auto}table>tbody{display:table;width:100%;border-collapse:collapse}
+.row input,.row select,.row label{max-width:100%}code{overflow-wrap:anywhere}pre{overflow-x:auto}
+@media (max-width:900px){header{flex-wrap:wrap;gap:6px 16px;padding:10px 16px}header nav{order:3;flex:1 0 100%;flex-wrap:wrap;gap:4px 14px;padding:2px 0}
+nav a,header>a,header button.link{white-space:nowrap}.tabs{overflow-x:auto;white-space:nowrap}}
+@media (max-width:640px){main{margin:12px auto;padding:0 10px}.card{padding:14px}.narrow{margin:24px auto}h1{font-size:20px}
+dl.grid{grid-template-columns:auto 1fr}th{white-space:nowrap}input,select,textarea{font-size:16px}.facts{gap:10px 20px}}
