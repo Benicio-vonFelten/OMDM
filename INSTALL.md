@@ -54,6 +54,12 @@ The installer creates `.env` with random secrets, builds and starts the containe
 certificate, writes the nginx site, downloads the IP location database (DB-IP Lite) and asks for the first admin
 (password + 2FA app). Running it again is safe and is also how you update.
 
+### Admins on other networks
+
+Only `/admin` is limited to `MDM_ADMIN_NETS`; devices enroll and check in from anywhere. If you manage OMDM from
+another subnet (another VLAN, a VPN), add it to `MDM_ADMIN_NETS` in `.env` (comma separated, e.g.
+`192.168.1.0/24,10.8.0.0/24`) and run `./install.sh` again.
+
 ## 5. First steps
 
 1. Open `https://<MDM_HOST>/admin` **from your LAN**, sign in, add a passkey (top right).

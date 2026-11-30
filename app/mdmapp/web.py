@@ -21,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as UploadFileType
 
-from . import commands, config, csr, db, geo, nanomdm, osfeed, passkeys, profiles, roles, secretbox, security, ui, webhook
+from . import commands, config, csr, db, geo, nanomdm, osfeed, passkeys, profiles, roles, secretbox, security, ui, webhook, winfeed
 
 HERE = os.path.dirname(__file__)
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
@@ -54,7 +54,10 @@ def _osstatus(d):
     info = db.jload(d["info"], {}) or {}
     plat = d["platform"] or "macos"
     if plat == "windows":
-        return None
+        w = winfeed.status(d["os_version"])
+        if w and w.get("eou") == "End of updates":
+            w["state"] = "eol"                  # Microsoft: no more updates for Home/Pro (only with ESU)
+        return w
     # Macs are matched by SoftwareUpdateDeviceID, iPhones/iPads by their model code (e.g. iPhone15,2)
     dev = info.get("SoftwareUpdateDeviceID") if plat == "macos" else (info.get("ProductName") or d["model"])
     return osfeed.status(d["os_version"], dev, plat)
@@ -64,6 +67,7 @@ templates.env.globals["osstatus"] = _osstatus
 templates.env.globals["online"] = ui.online
 templates.env.globals["project_author"] = config.PROJECT_AUTHOR
 templates.env.globals["project_url"] = config.PROJECT_URL
+templates.env.globals["omdm_version"] = config.VERSION
 templates.env.filters["dname"] = lambda d: (d["label"] if "label" in d.keys() and d["label"] else None) or d["name"] or d["serial"] or d["udid"]
 templates.env.globals["devstate"] = ui.state
 templates.env.globals["donut"] = ui.donut
@@ -142,7 +146,7 @@ async def lifespan(app):
     with db.conn():
         pass
     stop = threading.Event()
-    for target in (inventory_loop, osfeed.loop, ping_loop):
+    for target in (inventory_loop, osfeed.loop, winfeed.loop, ping_loop):
         threading.Thread(target=target, args=(stop,), daemon=True).start()
     yield
     stop.set()
@@ -574,7 +578,7 @@ def _widgets(devices):
     upd = Counter()
     for d in live:
         o = _osstatus(d)
-        upd[o["state"] if o else "unknown"] += 1
+        upd[("update" if o["state"] == "eol" else o["state"]) if o else "unknown"] += 1
     enc = Counter()
     for d in live:
         sec = db.jload(d["security"], {}) or {}

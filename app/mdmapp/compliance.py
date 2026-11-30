@@ -41,6 +41,12 @@ def check(d, osstatus, cfg=None):
         bl = str(info.get("bitlocker") or "").strip().lower()
         if on.get("encryption") and bl and bl not in ("1", "true"):
             bad.append("BitLocker off")
+        if on.get("os_current"):
+            o = osstatus(d)
+            if o and o.get("state") == "update":
+                bad.append(f"update to {o.get('latest')} missing")
+            elif o and o.get("state") == "eol":
+                bad.append(f"Windows {o.get('version') or ''} no longer gets updates".replace("  ", " "))
         if on.get("firewall") and str(info.get("firewall") or "") == "1":
             bad.append("firewall off")
         if on.get("reported") and d["last_seen"] and time.time() - d["last_seen"] > cfg["days"] * 86400:

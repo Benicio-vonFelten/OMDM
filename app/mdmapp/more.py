@@ -248,6 +248,9 @@ def health_page(request: Request):
     age = _age(os.path.join(cfg.data_dir, "macos-versions.json"))
     add("Apple OS version list", age is not None and age < 2 * 86400,
         "not loaded yet" if age is None else f"updated {ui.ago(time.time() - age)}", warn=True)
+    age = _age(os.path.join(cfg.data_dir, "windows-versions.json"))
+    add("Windows version list", age is not None and age < 2 * 86400,
+        "not loaded yet" if age is None else f"updated {ui.ago(time.time() - age)}", warn=True)
     for key, title, every in (("ping", "Device wake-up (every 10 min)", 600), ("inventory", "Inventory refresh (hourly)", 3600)):
         t = HEARTBEAT.get(key)
         up = time.time() - HEARTBEAT["started"]

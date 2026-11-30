@@ -15,7 +15,11 @@
 <form method="post" action="/admin/label/{{ d.udid }}" class="row">{{ csrf() }}<input name="label" value="{{ d.label or '' }}" maxlength="60" placeholder="e.g. office-pc" aria-label="Label"><button>Save</button></form></details>
 {% if error %}<p class="flash err">{{ error }}</p>{% endif %}
 <div class="facts">
-<div><span class="lbl">Windows</span><b>{{ info.edition or info.edition_id or '-' }}</b><span class="note">{{ d.os_version or '' }}</span></div>
+{% set o = osstatus(d) %}
+<div><span class="lbl">Windows</span><b>{{ info.edition or info.edition_id or '-' }}{% if o and o.version %} {{ o.version }}{% endif %}</b>
+<span class="note {{ 'bad' if o and o.state in ('update', 'eol') else '' }}">{{ d.os_version or '' }}</span>
+{% if o and o.state == 'eol' %}<span class="note bad">No more updates for this Windows version (only with Extended Security Updates) - upgrade to Windows 11.</span>
+{% elif o and o.state == 'update' %}<span class="note bad">update to {{ o.latest }} available</span>{% elif o %}<span class="note good">up to date</span>{% endif %}</div>
 <div><span class="lbl">Device</span><b>{{ d.model or '-' }}</b><span class="note">{{ win_arch.get(info.arch, info.arch or '') }}</span></div>
 <div><span class="lbl">Serial number</span><b>{{ d.serial or '-' }}</b></div>
 <div><span class="lbl">Last reported</span><b><span class="dot {{ ds[0] }}"></span>{{ ds[1] }}</b><span class="note">last check-in {{ d.last_seen|ago }}</span></div>

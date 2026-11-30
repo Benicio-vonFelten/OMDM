@@ -10,7 +10,7 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 **Devices**
 - Enroll Macs, iPhones and iPads with a link (no Apple Business account needed) and Windows 10/11 PCs with a one-time code
 - Device list with online / asleep / offline state, labels, compliance, public IP and approximate location
-- Detailed inventory: OS version (flags missing updates), storage, FileVault / BitLocker, firewall, Defender, TPM, network adapters, installed apps …
+- Detailed inventory: OS version (flags missing updates - Apple's feed for Macs/iPhones, Microsoft's release health for Windows), storage, FileVault / BitLocker, firewall, Defender, TPM, network adapters, installed apps …
 - Actions: lock, restart, shut down, erase, refresh inventory, unenroll – one device or many at once
 - Windows: lock by blocking sign-in, restart, wipe, cancel queued commands
 

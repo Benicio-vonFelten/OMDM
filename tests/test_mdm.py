@@ -1223,3 +1223,46 @@ def test_windows_enrollment_and_management(client):
     assert client.post("/ManagementServer/MDM.svc", content=b'<SyncML xmlns="SYNCML:SYNCML1.2"><SyncHdr><SessionID>1</SessionID><MsgID>1</MsgID><Source><LocURI>FFFF</LocURI></Source></SyncHdr><SyncBody/></SyncML>').status_code == 401
     client.post("/admin/windows/settings", headers=LAN, data={"csrf": csrf, "poll_minutes": "5"})
     assert client.post("/ManagementServer/MDM.svc", content=b"<x/>").status_code == 404
+
+
+WIN_PAGE = """<html><body>
+<table><tbody><tr><th>Version</th><th>Servicing option</th><th>Availability date</th>
+<th>End of updates: Home, Pro, Pro Education, and Pro for Workstations</th><th>End of updates: Enterprise</th>
+<th>Latest update</th><th>Latest revision date</th><th>Latest build</th></tr>
+<tr><td>22H2</td><td>General Availability Channel</td><td>2022-10-18</td><td>End of updates</td><td>End of updates</td><td>x</td><td>2026-11-13</td><td>19045.7850</td></tr>
+<tr><td>25H2</td><td>General Availability Channel</td><td>2025-09-30</td><td>2027-10-12</td><td>2028-10-10</td><td>x</td><td>2026-11-19</td><td>26200.10075</td></tr>
+</tbody></table>
+<table id="historyTable_0"><tbody><tr><th>Servicing option</th><th>Update type</th><th>Availability date</th><th>Build</th><th>KB article</th></tr>
+<tr><td>GA</td><td>2026-11 D</td><td>2026-11-19</td><td>26200.10075</td><td>KB1</td></tr>
+<tr><td>GA</td><td>2026-11 B</td><td>2026-11-10</td><td>26200.9974</td><td>KB2</td></tr>
+<tr><td>GA</td><td>2026-11 OOB</td><td>2026-11-13</td><td>19045.7850</td><td>KB3</td></tr>
+<tr><td>GA</td><td>2026-11 B</td><td>2026-11-10</td><td>19045.7846</td><td>KB4</td></tr>
+</tbody></table></body></html>"""
+
+
+def test_windows_version_feed(client):
+    from mdmapp import winfeed
+    d = winfeed.parse(WIN_PAGE)
+    assert d["builds"][26200] == {"latest": 9974, "latest_any": 10075, "date": "2026-11-10"}     # preview (D) ignored
+    assert d["builds"][19045]["latest"] == 7850 and d["versions"][19045]["end_home_pro"] == "End of updates"
+    import json as _j
+    from mdmapp import config as _c
+    with open(winfeed._path(), "w") as f:
+        _j.dump({"builds": {str(k): v for k, v in d["builds"].items()},
+                 "versions": {str(k): v for k, v in d["versions"].items()}}, f)
+    assert winfeed.status("10.0.26200.9974")["state"] == "current"
+    assert winfeed.status("10.0.26200.10075")["state"] == "current"
+    assert winfeed.status("10.0.26200.9000") == {"state": "update", "latest": "26200.9974", "version": "25H2", "eou": "2027-10-12"}
+    assert winfeed.status("10.0.19045.6456")["eou"] == "End of updates"
+    assert winfeed.status("10.0.99999.1") is None and winfeed.status("garbage") is None
+    from mdmapp import web as W
+    row = {"platform": "windows", "os_version": "10.0.19045.6456", "info": "{}", "model": None}
+    assert W._osstatus(row)["state"] == "eol"
+    login(client)
+    with db.conn() as c:
+        c.execute("""INSERT INTO devices (udid, name, os_version, status, platform, info, enrolled_at, last_seen)
+                     VALUES ('WIN-EOL', 'OLD-PC', '10.0.19045.6456', 'approved', 'windows', '{}', 0, 0)""")
+        c.execute("INSERT INTO win_devices (udid, device_id, cred_hash, cert_thumb, created) VALUES ('WIN-EOL','EOL','x','x',0)")
+    page = client.get("/admin/devices/WIN-EOL", headers=LAN).text
+    assert "No more updates for this Windows version" in page and "22H2" in page
+    assert "no more updates" in client.get("/admin", headers=LAN).text
