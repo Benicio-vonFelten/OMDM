@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "_charts.html" import ring, hbars, vcols %}{% block body %}
 <section class="card">
 {% if apns.ok %}
-  <p>NanoMDM running. Apple push certificate valid until <b>{{ apns.not_after or 'unknown - run install.sh again' }}</b>
+  <p>{{ 'Demo - no real devices.' if demo_mode() else 'NanoMDM running.' }} Apple push certificate valid until <b>{{ apns.not_after or 'unknown - upload it under Admins' }}</b>
   {% if apns.days is not none and apns.days < 30 %}<span class="bad">- only {{ apns.days }} days left! Renew it at identity.apple.com with the same Apple Account.</span>{% endif %}</p>
 {% else %}<p class="bad">NanoMDM problem: {{ apns.error }}</p>{% endif %}
 </section>

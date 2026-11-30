@@ -231,7 +231,7 @@ def health_page(request: Request):
     except (ValueError, AttributeError):
         pass
     if days is None:
-        add("Apple push certificate", False, "expiry unknown - run install.sh again", warn=True)
+        add("Apple push certificate", False, "expiry unknown - upload it under Admins", warn=True)
     else:
         add("Apple push certificate", days > 30, f"{days} days left", warn=days > 0)
     du = shutil.disk_usage(cfg.data_dir)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 – 2026-11-30
+
+- Admin interface works on phones and tablets: ☰ menu, tables scroll inside their card, tighter layout on small
+  screens – desktop unchanged (#1, thanks @ci7rix)
+- Dashboard: the demo no longer claims "NanoMDM running"; a missing push certificate points to Admins
+
 ## 1.2.0 – 2026-11-30
 
 - Demo mode (`MDM_DEMO=1`): a public, read-only showcase with a made-up company (Macs, iPhones, an iPad,
