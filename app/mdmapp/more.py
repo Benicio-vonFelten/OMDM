@@ -265,8 +265,10 @@ def health_page(request: Request):
     add("Old unanswered commands", stuck == 0, f"{stuck} older than 3 days" if stuck else "none", warn=True)
     add("Devices", True, ", ".join(f"{n} {k}" for k, n in counts.items()) or "none yet")
     up = update_available()
-    add("OMDM version", not up, f"{config.VERSION} - {up['tag']} is available (docker compose pull && docker compose up -d)"
-        if up else f"{config.VERSION} (latest)", warn=True)
+    how = "docker compose pull && docker compose up -d" if config.SHARED_SECRETS else "git pull && ./install.sh"
+    checked = (db.get_setting("latest_release", None) or {}).get("tag")
+    add("OMDM version", not up, f"{config.VERSION} - {up['tag']} is available ({how})" if up else
+        f"{config.VERSION} (latest)" if checked else config.VERSION, warn=True)
     add("Apple push certificate uploaded", bool(cfg.topic), cfg.topic or "missing - upload it under Admins")
     return page(request, "health.html", sess, checks=checks)
 

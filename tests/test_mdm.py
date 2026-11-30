@@ -85,7 +85,8 @@ def login(client):
         c.execute("DELETE FROM login_failures")
         # each test login needs an unused 2FA code; forget the last one instead of waiting 30 s for a new one
         # (replay protection itself is tested in test_login_wrong_code_rate_limit_and_replay)
-        c.execute("UPDATE admins SET totp_last_step=0 WHERE username='ben'")
+        # (current code, not the previous one: that could expire at a 30 s boundary during the request)
+        c.execute("UPDATE admins SET totp_last_step=? WHERE username='ben'", (int(time.time()) // 30 - 1,))
     r = client.post("/admin/login", headers=LAN, data={"username": "ben", "password": "correct horse battery",
                                                          "code": fresh_code()}, follow_redirects=False)
     assert r.status_code == 303, r.text
