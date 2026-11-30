@@ -5,9 +5,10 @@
 {% if demo_mode() %}<p class="demobar">Demo - made-up devices, changes are switched off. <a href="{{ project_url }}" rel="noopener">Get OMDM for your own devices</a></p>{% endif %}
 {% if sess %}
 <header><a class="brand" href="/admin">{{ org }} MDM</a>
-<nav><a href="/admin">Devices</a><a href="/admin/enroll">Enroll</a><a href="/admin/profiles">Profiles &amp; Wi-Fi</a><a href="/admin/packages">Apps</a><a href="/admin/compliance">Compliance</a><a href="/admin/audit">Audit log</a><a href="/admin/health">Health</a></nav>
+<input type="checkbox" id="navtoggle" class="navtoggle" aria-label="Menu"><label for="navtoggle" class="navbtn" aria-hidden="true">☰</label>
+<div class="navmenu"><nav><a href="/admin">Devices</a><a href="/admin/enroll">Enroll</a><a href="/admin/profiles">Profiles &amp; Wi-Fi</a><a href="/admin/packages">Apps</a><a href="/admin/compliance">Compliance</a><a href="/admin/audit">Audit log</a><a href="/admin/health">Health</a></nav>
 {% if sess.role == "admin" %}<a href="/admin/admins" class="navright">Admins</a>{% endif %}{% if not demo_mode() %}<a href="/admin/passkeys" class="{{ "" if sess.role == "admin" else "navright" }}">Passkeys</a>{% endif %}
-<form method="post" action="/admin/logout" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="link">Log out {{ sess.username }}{% if sess.role != "admin" %} ({{ sess.role }}){% endif %}</button></form>
+<form method="post" action="/admin/logout" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="link">Log out {{ sess.username }}{% if sess.role != "admin" %} ({{ sess.role }}){% endif %}</button></form></div>
 </header>
 {% endif %}
 <main>
