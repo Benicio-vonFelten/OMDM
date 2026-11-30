@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""omdm - command-line tool for OMDM (https://github.com/Benicio-vonFelten/omdm).
+
+Uses the REST API with an API token (Admins -> API tokens). Only Python 3.8+ is needed, no extra packages.
+
+  omdm login                      # asks for the server URL and token, saves them in ~/.config/omdm/config
+  omdm devices                    # all devices
+  omdm devices --noncompliant     # only devices that fail a compliance rule
+  omdm show "Lea's iPad"          # details (name, label, serial number or UDID - a unique part is enough)
+  omdm apps --search zoom
+  omdm lock "Tom's MacBook" --message "Please call IT" --phone "+41 44 000 00 00"
+  omdm restart ACC-PC01
+
+Actions need a token with "read + actions". Erase and unenroll are only in the web interface (2FA).
+"""
+import argparse
+import configparser
+import datetime as dt
+import json
+import os
+import ssl
+import stat
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+VERSION = "1.0"
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "omdm", "config")
+ACTIONS = {"refresh": "Refresh inventory", "lock": "Lock", "unlock": "Unlock (Windows)", "restart": "Restart",
+           "shutdown": "Shut down", "cancel": "Cancel a queued command (Windows)"}
+PLATFORMS = {"mac": "macos", "macos": "macos", "ios": "ios", "iphone": "ios", "ipad": "ios", "windows": "windows",
+             "win": "windows"}
+STATES = {"on": ("reachable", "green"), "sleep": ("asleep", "yellow"), "off": ("offline", "grey")}
+COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+
+
+class Fail(Exception):
+    pass
+
+
+def paint(text, color):
+    codes = {"red": "31", "green": "32", "yellow": "33", "grey": "90", "bold": "1"}
+    return f"\033[{codes[color]}m{text}\033[0m" if COLOR and color in codes else text
+
+
+# ---------------- config + HTTP ----------------
+def load_config():
+    url, token = os.environ.get("OMDM_URL"), os.environ.get("OMDM_TOKEN")
+    if not (url and token) and os.path.exists(CONFIG):
+        cp = configparser.ConfigParser()
+        cp.read(CONFIG)
+        url = url or cp.get("omdm", "url", fallback=None)
+        token = token or cp.get("omdm", "token", fallback=None)
+    if not url or not token:
+        raise Fail("not logged in - run: omdm login   (or set OMDM_URL and OMDM_TOKEN)")
+    return url.rstrip("/"), token
+
+
+def call(method, path, body=None, cfg=None):
+    url, token = cfg or load_config()
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url + path, data=data, method=method,
+                                 headers={"Authorization": f"Bearer {token}", "Accept": "application/json",
+                                          "User-Agent": f"omdm-cli/{VERSION}",
+                                          **({"Content-Type": "application/json"} if data else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=30, context=ssl.create_default_context()) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read() or b"{}")
+            msg = msg.get("error") or msg.get("detail") or ""
+        except ValueError:
+            msg = ""
+        hint = {401: "token wrong or expired (omdm login)", 403: msg or "this token is read-only",
+                502: msg or "the server could not send the command (is NanoMDM running?)",
+                404: msg or "not found - or this computer is not in an admin network of the server"}.get(e.code, msg)
+        raise Fail(f"server answered {e.code}: {hint}")
+    except urllib.error.URLError as e:
+        raise Fail(f"can't reach {url}: {e.reason}")
+
+
+# ---------------- helpers ----------------
+def ago(ts):
+    if not ts:
+        return "never"
+    s = max(0, int(dt.datetime.now().timestamp() - ts))
+    for unit, n in (("d", 86400), ("h", 3600), ("min", 60)):
+        if s >= n:
+            return f"{s // n} {unit} ago"
+    return "just now"
+
+
+def table(rows, headers):
+    if not rows:
+        print(paint("(nothing)", "grey"))
+        return
+    plain = [[str(c[0] if isinstance(c, tuple) else c) for c in r] for r in rows]
+    widths = [max(len(h), *(len(r[i]) for r in plain)) for i, h in enumerate(headers)]
+    print("  ".join(paint(h.ljust(w), "bold") for h, w in zip(headers, widths)).rstrip())
+    for r, p in zip(rows, plain):
+        cells = []
+        for c, txt, w in zip(r, p, widths):
+            cells.append(paint(txt.ljust(w), c[1]) if isinstance(c, tuple) else txt.ljust(w))
+        print("  ".join(cells).rstrip())
+
+
+def os_cell(d):
+    state = d.get("os_status")
+    color = {"current": "green", "update": "red", "eol": "red", "upgrade": "yellow"}.get(state)
+    text = d.get("os_version") or "?"
+    if state in ("update", "eol"):
+        text += " (update!)" if state == "update" else " (no more updates)"
+    return (text, color) if color else text
+
+
+def find_device(query, cfg):
+    devices = call("GET", "/api/v1/devices", cfg=cfg)["devices"]
+    q = query.lower()
+    exact = [d for d in devices if q in {str(d.get(k) or "").lower() for k in ("udid", "serial", "label", "name", "display_name")}]
+    hits = exact or [d for d in devices if any(q in str(d.get(k) or "").lower()
+                                               for k in ("udid", "serial", "label", "name", "display_name"))]
+    if not hits:
+        raise Fail(f'no device matches "{query}"')
+    if len(hits) > 1:
+        names = ", ".join(d["display_name"] for d in hits[:8])
+        raise Fail(f'"{query}" matches {len(hits)} devices ({names}) - be more specific')
+    return hits[0]
+
+
+# ---------------- commands ----------------
+def cmd_login(a):
+    url = a.url or input("Server URL (e.g. https://mdm.example.org): ").strip()
+    if not url.startswith("https://"):
+        raise Fail("the URL must start with https://")
+    token = a.token or os.environ.get("OMDM_TOKEN") or __import__("getpass").getpass("API token (input hidden): ").strip()
+    n = len(call("GET", "/api/v1/devices", cfg=(url.rstrip("/"), token))["devices"])
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+    with os.fdopen(fd, "w") as f:
+        f.write(f"[omdm]\nurl = {url.rstrip('/')}\ntoken = {token}\n")
+    print(f"Logged in - {n} devices. Saved to {CONFIG} (only readable by you).")
+
+
+def cmd_devices(a):
+    devices = call("GET", "/api/v1/devices")["devices"]
+    if a.platform:
+        devices = [d for d in devices if d["platform"] == PLATFORMS[a.platform]]
+    if a.noncompliant:
+        devices = [d for d in devices if d.get("compliant") is False]
+    if a.outdated:
+        devices = [d for d in devices if d.get("os_status") in ("update", "eol")]
+    if a.offline:
+        devices = [d for d in devices if d.get("state") == "off"]
+    if a.search:
+        s = a.search.lower()
+        devices = [d for d in devices if s in json.dumps(d).lower()]
+    if a.json:
+        print(json.dumps(devices, indent=2))
+        return
+    rows = []
+    for d in devices:
+        state = STATES.get(d.get("state"), (d.get("state") or "?", ""))
+        comp = d.get("compliant")
+        rows.append([d["display_name"], {"macos": "Mac", "ios": "iOS", "windows": "Windows"}.get(d["platform"], d["platform"]),
+                     d.get("model") or "", os_cell(d),
+                     state,
+                     ago(d.get("last_seen")),
+                     ("yes", "green") if comp else (("no", "red") if comp is False else "-")])
+    table(rows, ["NAME", "TYPE", "MODEL", "OS", "STATE", "LAST SEEN", "COMPLIANT"])
+    print(paint(f"{len(rows)} device(s)", "grey"))
+
+
+def cmd_show(a):
+    cfg = load_config()
+    d = call("GET", "/api/v1/devices/" + urllib.parse.quote(find_device(a.device, cfg)["udid"]), cfg=cfg)
+    if a.json:
+        print(json.dumps(d, indent=2))
+        return
+    loc = d.get("location") or {}
+    facts = [("Name", d["display_name"]), ("Device name", d.get("name")), ("Platform", d["platform"]),
+             ("Model", d.get("model")), ("Serial", d.get("serial")), ("UDID", d["udid"]),
+             ("OS", os_cell(d)), ("Latest OS", d.get("os_latest")), ("State", STATES.get(d.get("state"), (d.get("state") or "?", ""))),
+             ("Last seen", ago(d.get("last_seen"))), ("Enrolled", ago(d.get("enrolled_at"))),
+             ("Encrypted", {True: ("yes", "green"), False: ("no", "red")}.get(d.get("encrypted"), "unknown")),
+             ("Compliant", ("yes", "green") if d.get("compliant") else
+              (("no: " + "; ".join(d.get("compliance_issues") or []), "red") if d.get("compliant") is False else "-")),
+             ("Location", ", ".join(x for x in (loc.get("city"), loc.get("country")) if x) + " (from IP)" if loc else "-"),
+             ("Apps", str(len(d.get("apps") or []))), ("Profiles", str(len(d.get("profiles") or [])))]
+    w = max(len(k) for k, _ in facts)
+    for k, v in facts:
+        if v:
+            print(paint(k.ljust(w), "bold"), paint(v[0], v[1]) if isinstance(v, tuple) else v)
+    cmds = d.get("commands") or []
+    if cmds:
+        print()
+        table([[ago(c["created"]), c.get("summary") or c["type"], c.get("by") or "",
+                (c["status"] or "?", {"Acknowledged": "green", "Error": "red", "queued": "yellow"}.get(c["status"], "")),
+                c["id"][:8]] for c in cmds[:10]], ["WHEN", "COMMAND", "BY", "STATUS", "ID"])
+
+
+def cmd_apps(a):
+    apps = call("GET", "/api/v1/apps")["apps"]
+    if a.search:
+        apps = [x for x in apps if a.search.lower() in (x["name"] + x["id"]).lower()]
+    apps.sort(key=lambda x: (-x["devices"], x["name"].lower()))
+    if a.json:
+        print(json.dumps(apps, indent=2))
+        return
+    table([[x["name"], x["id"], str(x["devices"]),
+            ", ".join(f"{v} ({n})" for v, n in sorted(x["versions"].items(), key=lambda kv: -kv[1])[:4])]
+           for x in apps], ["APP", "ID", "DEVICES", "VERSIONS"])
+
+
+def cmd_action(a):
+    cfg = load_config()
+    d = find_device(a.device, cfg)
+    body = {}
+    if a.action == "lock":
+        body = {"confirm": True, "message": a.message or "", "phone": a.phone or ""}
+    if a.action == "cancel":
+        if not a.command:
+            raise Fail("cancel needs --command ID (see: omdm show DEVICE)")
+        full = [c["id"] for c in call("GET", "/api/v1/devices/" + urllib.parse.quote(d["udid"]), cfg=cfg)["commands"]
+                if c["id"].lower().startswith(a.command.lower())]
+        if len(full) != 1:
+            raise Fail(f'command "{a.command}" not found (or not unique)')
+        body = {"cmd": full[0]}
+    if not a.yes:
+        what = f"{ACTIONS[a.action]} {d['display_name']} ({d['platform']}, {d.get('model') or '?'})"
+        if a.action in ("lock", "restart", "shutdown"):
+            if not sys.stdin.isatty():
+                raise Fail(f"{what}: add --yes to confirm (no terminal to ask)")
+            if input(f"{what}? Type the name to confirm [{d['display_name']}]: ").strip() != d["display_name"]:
+                raise Fail("cancelled")
+    r = call("POST", f"/api/v1/devices/{urllib.parse.quote(d['udid'])}/actions/{a.action}", body, cfg=cfg)
+    print(paint("queued", "green"), "-", r.get("summary") or r.get("push") or "the device gets it at its next check-in")
+    if r.get("pin"):
+        print(paint(f"Unlock PIN for this Mac: {r['pin']}", "bold"), "(also shown on the device page)")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="omdm", description="Command-line tool for OMDM.",
+                                epilog="Docs: https://github.com/Benicio-vonFelten/omdm/blob/main/cli/README.md")
+    p.add_argument("--version", action="version", version=f"omdm {VERSION}")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+    s = sub.add_parser("login", help="save server URL and API token")
+    s.add_argument("--url"), s.add_argument("--token", help="better: leave out and type it (not in shell history)")
+    s.set_defaults(fn=cmd_login)
+    s = sub.add_parser("devices", aliases=["ls"], help="list devices")
+    s.add_argument("--platform", choices=sorted(PLATFORMS))
+    s.add_argument("--noncompliant", action="store_true", help="only devices that fail a compliance rule")
+    s.add_argument("--outdated", action="store_true", help="only devices missing an OS update")
+    s.add_argument("--offline", action="store_true")
+    s.add_argument("--search", help="text anywhere in the device data")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_devices)
+    s = sub.add_parser("show", help="device details and recent commands")
+    s.add_argument("device"), s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_show)
+    s = sub.add_parser("apps", help="installed apps across all devices")
+    s.add_argument("--search"), s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_apps)
+    for name, text in ACTIONS.items():
+        s = sub.add_parser(name, help=text.lower())
+        s.add_argument("device")
+        s.add_argument("--yes", "-y", action="store_true", help="don't ask for confirmation")
+        if name == "lock":
+            s.add_argument("--message", help="text on the lock screen")
+            s.add_argument("--phone", help="phone number on the lock screen")
+        if name == "cancel":
+            s.add_argument("--command", help="command ID from: omdm show DEVICE")
+        s.set_defaults(fn=cmd_action, action=name)
+    a = p.parse_args(argv)
+    try:
+        a.fn(a)
+    except Fail as e:
+        print(paint("omdm: ", "red") + str(e), file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

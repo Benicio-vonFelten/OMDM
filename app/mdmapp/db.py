@@ -115,6 +115,8 @@ def _migrate(con):
     for t in ("config_profiles", "wifi_networks", "packages", "store_apps"):
         if "auto_deploy" not in {r[1] for r in con.execute(f"PRAGMA table_info({t})")}:
             con.execute(f"ALTER TABLE {t} ADD COLUMN auto_deploy INTEGER NOT NULL DEFAULT 0")
+    if "scope" not in {r[1] for r in con.execute("PRAGMA table_info(api_tokens)")}:
+        con.execute("ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read'")
     have = {r[1] for r in con.execute("PRAGMA table_info(devices)")}
     for col, typ in (("public_ip", "TEXT"), ("ip_seen", "REAL"), ("geo", "TEXT"), ("platform", "TEXT DEFAULT 'macos'"),
                      ("last_notnow", "REAL"), ("last_ack", "REAL"), ("label", "TEXT")):

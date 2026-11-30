@@ -38,13 +38,15 @@ Download Microsoft's "DDF v2" zip from <a href="https://www.microsoft.com/downlo
 <form method="post" action="/admin/windows/ddf" enctype="multipart/form-data" class="row">{{ csrf() }}<input type="file" name="file" accept=".zip" required aria-label="DDF zip"><button>Upload</button></form>
 </section>{% endif %}
 <section class="card"><h2>API tokens</h2>
-<p class="note">Read-only access to devices, apps and compliance from your LAN (scripts, Home Assistant…). <code>Authorization: Bearer &lt;token&gt;</code></p>
-{% if tokens %}<table class="list"><tr><th>Name</th><th>Token</th><th>Created</th><th>Last used</th><th>Expires</th><th></th></tr>
-{% for t in tokens %}<tr><td>{{ t.name }}</td><td><code>{{ t.prefix }}…</code></td><td>{{ t.created|ts }} by {{ t.created_by }}</td>
+<p class="note">Access to devices, apps and compliance from your LAN (scripts, Home Assistant, the <code>omdm</code> command-line tool). <code>Authorization: Bearer &lt;token&gt;</code>.
+"Read + actions" also allows refresh, lock, restart and shut down - erase and unenroll stay in the web interface.</p>
+{% if tokens %}<table class="list"><tr><th>Name</th><th>Token</th><th>Access</th><th>Created</th><th>Last used</th><th>Expires</th><th></th></tr>
+{% for t in tokens %}<tr><td>{{ t.name }}</td><td><code>{{ t.prefix }}…</code></td><td>{{ 'read + actions' if t.scope == 'actions' else 'read-only' }}</td><td>{{ t.created|ts }} by {{ t.created_by }}</td>
 <td>{{ (t.last_used|ts ~ ' from ' ~ t.last_ip) if t.last_used else 'never' }}</td>
 <td>{% if t.expires %}<span class="{{ 'bad' if t.expires < now else '' }}">{{ t.expires|ts }}</span>{% else %}never{% endif %}</td>
 <td><form method="post" action="/admin/tokens/{{ t.id }}/delete">{{ csrf() }}<button class="danger">Delete</button></form></td></tr>{% endfor %}</table>{% endif %}
 <form method="post" action="/admin/tokens" class="row">{{ csrf() }}<input name="name" placeholder="Name, e.g. Home Assistant" maxlength="60" aria-label="Token name">
+<select name="scope" aria-label="Access"><option value="read" selected>read-only</option><option value="actions">read + actions</option></select>
 <select name="days" aria-label="Expiry"><option value="30">30 days</option><option value="365" selected>1 year</option><option value="0">never expires</option></select><button>Create token</button></form>
 </section>
 {% endblock %}

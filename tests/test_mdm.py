@@ -4,6 +4,8 @@ import hashlib
 import hmac
 import json
 import os
+import pathlib
+import secrets
 import plistlib
 import re
 import sys
@@ -1272,6 +1274,73 @@ def test_windows_version_feed(client):
     page = client.get("/admin/devices/WIN-EOL", headers=LAN).text
     assert "No more updates for this Windows version" in page and "22H2" in page
     assert "no more updates" in client.get("/admin", headers=LAN).text
+
+
+def _add_dev(udid, platform, name, **extra):
+    with db.conn() as c:
+        c.execute("DELETE FROM devices WHERE udid=?", (udid,))
+        c.execute("""INSERT INTO devices (udid, name, os_version, status, platform, info, enrolled_at, last_seen)
+                     VALUES (?,?,?,?,?,?,?,?)""", (udid, name, "26.1" if platform != "windows" else "10.0.26200.1",
+                                                  "approved", platform, json.dumps(extra.get("info", {})),
+                                                  time.time(), time.time()))
+        if platform == "windows":
+            c.execute("DELETE FROM win_devices WHERE udid=?", (udid,))
+            c.execute("INSERT INTO win_devices (udid, device_id, cred_hash, cert_thumb, created) VALUES (?,?,?,?,?)",
+                      (udid, "dev-" + udid, "x", "AB" * 20, time.time()))
+
+
+def _token(scope):
+    import hashlib
+    tok = "mdmapi_test" + scope + secrets.token_hex(8)
+    with db.conn() as c:
+        c.execute("INSERT INTO api_tokens (name, token_hash, prefix, created_by, created, scope) VALUES (?,?,?,?,?,?)",
+                  (f"t-{scope}", hashlib.sha256(tok.encode()).hexdigest(), tok[:12], "ben", time.time(), scope))
+    return {"Authorization": f"Bearer {tok}", **LAN}
+
+
+def test_api_actions_and_cli(client, tmp_path):
+    mac, win = "CLI-MAC-0001", "CLI-WIN-0001"
+    _add_dev(mac, "macos", "cli-mac")
+    _add_dev(win, "windows", "CLI-PC")
+    read, act = _token("read"), _token("actions")
+    assert client.post(f"/api/v1/devices/{mac}/actions/restart", headers=read).status_code == 403
+    assert client.post(f"/api/v1/devices/{mac}/actions/restart", headers={**act, "X-Real-IP": "8.8.8.8"}).status_code == 404
+    for bad in ("erase", "unenroll", "forget", "screen-on"):
+        assert client.post(f"/api/v1/devices/{mac}/actions/{bad}", headers=act).status_code == 404
+    assert client.post(f"/api/v1/devices/{mac}/actions/lock", headers=act, json={}).status_code == 400
+    SENT.clear()
+    r = client.post(f"/api/v1/devices/{mac}/actions/lock", headers=act, json={"confirm": True, "message": "call IT"})
+    assert r.status_code == 200 and len(r.json()["pin"]) == 6
+    assert SENT[-1][1]["Command"]["RequestType"] == "DeviceLock" and SENT[-1][1]["Command"]["Message"] == "call IT"
+    assert client.post(f"/api/v1/devices/{mac}/actions/unlock", headers=act).status_code == 409    # Windows only
+    r = client.post(f"/api/v1/devices/{win}/actions/restart", headers=act)
+    assert r.status_code == 200
+    cid = next(x["id"] for x in client.get(f"/api/v1/devices/{win}", headers=read).json()["commands"] if x["type"] == "Restart")
+    assert client.post(f"/api/v1/devices/{win}/actions/cancel", headers=act, json={"cmd": cid}).json()["queued"]
+    assert client.post(f"/api/v1/devices/{win}/actions/shutdown", headers=act).status_code == 409
+    with db.conn() as c:
+        acts = [r[0] for r in c.execute("SELECT action FROM audit WHERE admin='api:t-actions'")]
+    assert "DeviceLock" in acts and "windows-restart" in acts and "windows-cancel" in acts
+    # the CLI against the same app (its HTTP layer replaced by the test client)
+    import importlib.machinery, importlib.util, io, contextlib
+    loader = importlib.machinery.SourceFileLoader("omdm_cli", str(pathlib.Path(__file__).parent.parent / "cli" / "omdm"))
+    cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("omdm_cli", loader))
+    loader.exec_module(cli)
+
+    def call(method, path, body=None, cfg=None):
+        r = client.request(method, path, headers=act, json=body)
+        if r.status_code >= 400:
+            raise cli.Fail(f"server answered {r.status_code}")
+        return r.json()
+    cli.call, cli.load_config = call, lambda: ("https://mdm.example.test", "x")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert cli.main(["devices", "--platform", "windows"]) == 0
+        assert cli.main(["show", "CLI-PC"]) == 0
+        assert cli.main(["restart", "CLI-PC", "--yes"]) == 0
+    text = out.getvalue()
+    assert "CLI-PC" in text and "queued" in text and "cli-mac" not in text.split("show")[0]
+    assert cli.main(["show", "nothing-matches-this"]) == 1
 
 
 def test_update_available_note(client):

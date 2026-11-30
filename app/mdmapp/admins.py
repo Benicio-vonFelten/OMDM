@@ -1,4 +1,4 @@
-"""Admin users (roles, 2FA reset, password reset) and read-only API tokens."""
+"""Admin users (roles, 2FA reset, password reset) and API tokens (read-only, or read + everyday device actions)."""
 import base64
 import hashlib
 import io
@@ -152,11 +152,13 @@ async def token_create(request: Request):
     except ValueError:
         days = 365
     expires = time.time() + days * 86400 if days > 0 else None
+    scope = "actions" if form.get("scope") == "actions" else "read"
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     with db.conn() as c:
-        c.execute("""INSERT INTO api_tokens (name, token_hash, prefix, created_by, created, expires)
-                     VALUES (?,?,?,?,?,?)""", (name, _hash(token), token[:12], sess["username"], time.time(), expires))
-    db.audit(sess["username"], ip, "token-create", name, f"expires in {days} days" if expires else "no expiry")
+        c.execute("""INSERT INTO api_tokens (name, token_hash, prefix, created_by, created, expires, scope)
+                     VALUES (?,?,?,?,?,?,?)""", (name, _hash(token), token[:12], sess["username"], time.time(), expires, scope))
+    db.audit(sess["username"], ip, "token-create", name,
+             f"{scope}, " + (f"expires in {days} days" if expires else "no expiry"))
     resp = page(request, "token_secret.html", sess, tname=name, token=token, base=config.get().base_url)
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -173,8 +175,8 @@ async def token_delete(request: Request, tid: int):
     return back("/admin/admins", "tokendeleted")
 
 
-def api_auth(request: Request):
-    """Bearer token, only from the admin networks (like the web admin). Read-only."""
+def api_auth(request: Request, scope="read"):
+    """Bearer token, only from the admin networks (like the web admin). scope "actions" needs an actions token."""
     ip = security.client_ip(request)
     if not security.is_admin_net(ip):
         raise HTTPException(404)
@@ -187,6 +189,8 @@ def api_auth(request: Request):
         row = c.execute("SELECT * FROM api_tokens WHERE token_hash=?", (_hash(token),)).fetchone()
         if not row or (row["expires"] and row["expires"] < now):
             raise HTTPException(401)
+        if scope == "actions" and (row["scope"] or "read") != "actions":
+            raise HTTPException(403, "this token is read-only")
         if not row["last_used"] or now - row["last_used"] > 60:
             c.execute("UPDATE api_tokens SET last_used=?, last_ip=? WHERE id=?", (now, ip, row["id"]))
     return row
@@ -203,7 +207,8 @@ def _device_json(d, cfg):
             "os_version": d["os_version"], "os_status": o.get("state"), "os_latest": o.get("latest"),
             "status": d["status"], "state": ui.state(d)[0], "last_seen": d["last_seen"], "enrolled_at": d["enrolled_at"],
             "last_inventory": d["last_inventory"], "public_ip": d["public_ip"], "location": geo or None,
-            "encrypted": (bool(sec.get("PasscodePresent")) if ios else bool(sec.get("FDE_Enabled"))) if sec else None,
+            "encrypted": (str(sec.get("bitlocker", "")).lower() in ("1", "true") if d["platform"] == "windows" else
+                          bool(sec.get("PasscodePresent")) if ios else bool(sec.get("FDE_Enabled"))) if sec else None,
             "compliant": None if comp is None else not comp, "compliance_issues": comp or []}
 
 
@@ -230,6 +235,10 @@ def api_device(request: Request, udid: str):
     out = _device_json(d, compliance.settings())
     out["apps"] = db.jload(d["apps"], []) or []
     out["profiles"] = db.jload(d["profiles"], []) or []
+    with db.conn() as c:
+        out["commands"] = [{"id": r["uuid"], "type": r["request_type"], "summary": r["summary"], "status": r["status"],
+                            "by": r["created_by"], "created": r["created"], "updated": r["updated"]}
+                           for r in c.execute("SELECT * FROM commands WHERE udid=? ORDER BY created DESC LIMIT 20", (udid,))]
     return _nocache(out)
 
 
@@ -239,3 +248,60 @@ def api_apps(request: Request):
     from .more import _app_index
     return _nocache({"apps": [{"id": e["id"], "name": e["name"], "devices": len(e["devices"]),
                                "versions": dict(e["versions"])} for e in _app_index().values()]})
+
+
+# ---------------- API: everyday device actions (actions tokens only) ----------------
+# Erase, unenroll and remove stay in the web interface (typed device name + fresh 2FA code).
+API_ACTIONS = {"refresh", "lock", "unlock", "restart", "shutdown", "cancel"}
+
+
+@app.post("/api/v1/devices/{udid}/actions/{action}")
+async def api_device_action(request: Request, udid: str, action: str):
+    tok = api_auth(request, "actions")
+    if action not in API_ACTIONS:
+        raise HTTPException(404)
+    try:
+        body = await request.json() if int(request.headers.get("content-length") or 0) else {}
+    except ValueError:
+        raise HTTPException(400, "body must be JSON")
+    if not isinstance(body, dict) or len(str(body)) > 2000:
+        raise HTTPException(400, "body must be a small JSON object")
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(_api_action, request, tok, udid, action, body)
+
+
+def _api_action(request, tok, udid, action, body):
+    from . import windows
+    from .web import ActionError, build_items, send_items
+    ip = security.client_ip(request)
+    who = f"api:{tok['name']}"
+    with db.conn() as c:
+        d = c.execute("SELECT * FROM devices WHERE udid=?", (udid,)).fetchone()
+    if not d or d["status"] == "removed":
+        raise HTTPException(404)
+    if d["status"] != "approved" and action != "refresh":
+        return _nocache({"error": "device is not approved yet"}, 409)
+    form = {"ack": "1" if body.get("confirm") is True else "", "message": str(body.get("message") or "")[:200],
+            "phone": str(body.get("phone") or "")[:40], "cmd": str(body.get("cmd") or "")[:64]}
+    if action == "lock" and not form["ack"]:
+        return _nocache({"error": 'locking needs {"confirm": true}'}, 400)
+    if (d["platform"] or "") == "windows":
+        try:
+            summary = windows.actions_for(udid, action, form, who)
+        except ValueError as e:
+            return _nocache({"error": str(e) or "not supported on Windows"}, 409)
+        db.audit(who, ip, f"windows-{action}", udid, "via API")
+        return _nocache({"queued": True, "summary": summary})
+    if action in ("unlock", "cancel"):
+        return _nocache({"error": f"{action} is only for Windows PCs"}, 409)
+    try:
+        items, kind, need = build_items(action, form, d)
+    except ActionError as e:
+        return _nocache({"error": str(e)}, 409)
+    ok, pushfail, pin = send_items(d, items, kind, need, who, ip)
+    if not ok:
+        return _nocache({"error": "device is not approved yet"}, 409)
+    out = {"queued": True, "push": "failed - the device gets it at its next check-in" if pushfail else "sent"}
+    if pin:
+        out["pin"] = pin                                   # Mac lock: needed to unlock it again
+    return _nocache(out)

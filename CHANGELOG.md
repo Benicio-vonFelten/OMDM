@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 – unreleased
+
+- **`omdm` command-line tool** (`cli/omdm`, Python 3.8+, no extra packages): list and filter devices, details with
+  recent commands, app inventory, refresh / lock / restart / shut down / Windows unlock and cancel
+- API tokens can be **read-only** or **read + actions**; new `POST /api/v1/devices/<udid>/actions/<action>`
+  (erase and unenroll stay in the web interface with 2FA); device details include the last 20 commands
+- Fix: the API reported Windows PCs with BitLocker as not encrypted
+
 ## 1.2.1 – 2026-11-30
 
 - Admin interface works on phones and tablets: ☰ menu, tables scroll inside their card, tighter layout on small

@@ -23,7 +23,8 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 
 **Overview & control**
 - Dashboard with charts, compliance rules, app inventory across all devices, CSV export
-- Audit log with filters, health page, read-only REST API with tokens
+- Audit log with filters, health page, REST API with read-only or read + actions tokens
+- [`omdm` command-line tool](cli/README.md)
 - Admin roles (viewer / helpdesk / admin), passkeys, TOTP
 
 ## How it fits together
@@ -76,6 +77,8 @@ Already running nginx on 443? `MDM_HOST=mdm.example.org ./install.sh` sets OMDM 
 instead – see [INSTALL.md](INSTALL.md#option-b-installsh-with-your-own-nginx).
 
 Full guide (push certificate, DNS, Windows, backups): **[INSTALL.md](INSTALL.md)**
+
+Command-line tool for scripts and power users: **[cli/README.md](cli/README.md)**
 
 ## Limits – honestly
 
