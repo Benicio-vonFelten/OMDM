@@ -83,6 +83,9 @@ def login(client):
     make_admin()
     with db.conn() as c:
         c.execute("DELETE FROM login_failures")
+        # each test login needs an unused 2FA code; forget the last one instead of waiting 30 s for a new one
+        # (replay protection itself is tested in test_login_wrong_code_rate_limit_and_replay)
+        c.execute("UPDATE admins SET totp_last_step=0 WHERE username='ben'")
     r = client.post("/admin/login", headers=LAN, data={"username": "ben", "password": "correct horse battery",
                                                          "code": fresh_code()}, follow_redirects=False)
     assert r.status_code == 303, r.text
