@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2 – 2026-11-30
+
+- `install.sh` setups use the prebuilt images from ghcr.io too (no more building on the server). Updating:
+  `git pull && ./install.sh` as before; `OMDM_BUILD=1 ./install.sh` builds from the folder (development)
+- The heart in the footer links to claude.ai
+
 ## 1.1.1 – 2026-11-30
 
 - Fix: the Docker-only `compose.yml` moved to `deploy/compose.yml`. Next to `docker-compose.yml` Docker picked it

@@ -105,8 +105,13 @@ if ! sudo test -s data/app/geo/dbip-city-ipv4.mmdb; then
   sudo /usr/local/sbin/mdm-geoip-update || echo "  (location database download failed - locations stay empty, rest works)"
 fi
 
-say "build images"
-docker compose build --pull
+say "images"
+if [ "${OMDM_BUILD:-0}" = 1 ]; then
+  docker compose build --pull                     # from the code in this folder (development)
+else
+  # prebuilt images from ghcr.io (OMDM_VERSION in .env pins one); if that fails, build from this folder
+  docker compose pull || { echo "  download failed - building the images here instead"; docker compose build --pull; }
+fi
 
 if ! sudo test -s data/scep/ca.pem; then
   say "create the device CA (SCEP)"

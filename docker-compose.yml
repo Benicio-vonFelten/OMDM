@@ -1,6 +1,7 @@
 # OMDM - written by install.sh. Secrets live in .env (chmod 600).
 services:
   app:
+    image: ghcr.io/benicio-vonfelten/omdm-app:${OMDM_VERSION:-1}   # prebuilt; OMDM_BUILD=1 ./install.sh builds ./app instead
     build: ./app
     restart: unless-stopped
     env_file: .env
@@ -31,6 +32,7 @@ services:
     networks: [mdm]
 
   scep:
+    image: ghcr.io/benicio-vonfelten/omdm-scep:${OMDM_VERSION:-1}
     build: ./scep
     restart: unless-stopped
     command: ["-depot", "/depot", "-port", "8080", "-crtvalid", "3650", "-csrverifierexec", "/usr/bin/scep-verify"]

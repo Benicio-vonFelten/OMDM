@@ -66,7 +66,8 @@ After changing `.env`: `docker compose up -d`.
 
 ### Option B: install.sh with your own nginx
 
-For servers that already run nginx on port 443. Builds the images locally and sets up certbot and an nginx site.
+For servers that already run nginx on port 443. Uses the same prebuilt images and sets up certbot and an nginx site.
+`OMDM_VERSION=1.1.2` in `.env` pins a release; `OMDM_BUILD=1 ./install.sh` builds the images from the folder instead.
 
 ```bash
 git clone https://github.com/Benicio-vonFelten/omdm.git && cd omdm
@@ -84,7 +85,7 @@ Optional settings (environment variables for the first run, stored in `.env` aft
 | `MDM_TLS_MODE` | `direct` | `direct`: nginx listens on 443. `router`: an SNI router in front forwards 443 to `127.0.0.1:8443` with PROXY protocol |
 | `MDM_WINDOWS_DOMAIN` | domain of `MDM_HOST` | Domain for Windows enrollment (`enterpriseenrollment.<this>`) |
 
-The installer creates `.env` with random secrets, builds and starts the containers, gets a Let's Encrypt
+The installer creates `.env` with random secrets, downloads and starts the containers, gets a Let's Encrypt
 certificate, writes the nginx site, downloads the IP location database (DB-IP Lite) and asks for the first admin
 (password + 2FA app). Running it again is safe and is also how you update.
 
