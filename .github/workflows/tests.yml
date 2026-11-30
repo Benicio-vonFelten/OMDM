@@ -2,14 +2,18 @@ name: tests
 on:
   push:
   pull_request:
+# a newer push to the same branch cancels the older, still running test run
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -r app/requirements.txt -r requirements-dev.txt
