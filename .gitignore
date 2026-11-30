@@ -1,0 +1,20 @@
+# secrets and runtime data - never commit
+.env
+.env.*
+data/
+*.key
+*.pem
+!app/mdmapp/apple-root-ca.pem
+push.*
+mdm-apns/
+# generated on each server from Microsoft's download
+app/mdmapp/winpolicies.json
+# python / tooling
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.tgz
+*.deb
+.DS_Store

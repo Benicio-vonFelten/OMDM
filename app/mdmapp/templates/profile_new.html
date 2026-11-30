@@ -1,0 +1,115 @@
+{% extends "base.html" %}{% block body %}
+<section class="card"><h1>New profile: {{ types[ptype] }}</h1>
+<form method="post" action="/admin/profiles/new" {% if ptype in ('custom', 'certificate') %}enctype="multipart/form-data"{% endif %}>
+<input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="ptype" value="{{ ptype }}">
+<label>Name<input name="name" required maxlength="80"></label>
+<label>Description (optional)<input name="description" maxlength="200"></label>
+{% if not fixed %}<label>Platform<select name="platform"><option value="all">macOS + iOS</option><option value="macos">macOS</option><option value="ios">iOS / iPadOS</option></select></label>{% else %}<p class="note">For {{ 'Windows PCs' if fixed == 'windows' else 'Macs' }} only.</p>{% endif %}
+
+{% if ptype == 'passcode' %}
+<fieldset><legend>Passcode rules (empty = no rule)</legend>
+<label>Minimum length (0-16)<input name="minLength" inputmode="numeric" value="6"></label>
+<label class="inline-label"><input type="checkbox" name="requireAlphanumeric" value="1"> Letters and numbers required</label>
+<label class="inline-label"><input type="checkbox" name="allowSimple" value="1"> Allow simple codes (1234, 1111)</label>
+<label>Minimum special characters (0-4)<input name="minComplexChars" inputmode="numeric"></label>
+<label>Auto-lock after minutes (1-15)<input name="maxInactivity" inputmode="numeric" value="5"></label>
+<label>Failed attempts before erase/lockout (2-11)<input name="maxFailedAttempts" inputmode="numeric"></label>
+<label>Change passcode every N days (1-730)<input name="maxPINAgeInDays" inputmode="numeric"></label>
+<label>Don't reuse the last N passcodes (1-50)<input name="pinHistory" inputmode="numeric"></label></fieldset>
+<p class="note">Devices whose passcode does not fit are asked to change it. On iPhones, too many failed attempts can erase the phone if "Erase Data" is on.</p>
+{% elif ptype == 'restrictions' %}
+<div class="row filters"><input type="search" id="rfilter" placeholder="Search restrictions…" aria-label="Search restrictions">
+<label class="inline-label"><input type="checkbox" id="rnosup"> Only what works on my devices now (no supervision needed)</label>
+<label class="inline-label"><input type="checkbox" id="rchanged"> Show only my changes</label></div>
+{% for section, val, head in (("Features - untick to block", false, "Allowed"), ("Settings - tick to enforce", true, "Enforced")) %}
+<fieldset><legend>{{ section }}</legend><table class="list rtable">
+<tr><th>{{ head }}</th><th>Setting</th><th>Mac</th><th>iPhone / iPad</th></tr>
+{% for r in restrictions if r.value == val %}<tr data-sup="{{ 'n' if (r.mac == 'yes' or r.ios == 'yes') else 'y' }}" data-default="{{ '0' if r.value else '1' }}" data-text="{{ (r.label ~ ' ' ~ r.key ~ ' ' ~ r.desc)|lower }}">
+<td><input type="hidden" name="rkeys" value="{{ r.key }}"><input type="checkbox" name="set_{{ r.key }}" value="1" id="r_{{ r.key }}"{% if not r.value %} checked{% endif %}></td>
+<td><label for="r_{{ r.key }}" class="rlabel">{{ r.label }}</label><div class="note">{{ r.desc }}</div></td>
+<td>{{ {'yes': '✓', 'sup': 'Apple Business only', None: '-'}[r.mac] }}</td><td>{{ {'yes': '✓', 'sup': 'supervised only', None: '-'}[r.ios] }}</td></tr>{% endfor %}</table></fieldset>
+{% endfor %}
+<p class="note">Everything starts at Apple's default, so saving without changes does nothing. Changed rows are highlighted and are the only ones put into the profile.</p>
+<p class="note">"Supervised only" works after the iPhone is supervised (Apple Configurator or Apple Business). On a device where a restriction isn't supported it is simply ignored. List from Apple's device-management schema ({{ source }}).</p>
+<script src="/static/restrictions.js"></script>
+{% elif ptype == 'certificate' %}
+<label>Certificate file (.cer, .crt or .pem)<input type="file" name="file" accept=".cer,.crt,.pem,.der" required></label>
+<p class="note">For example your own CA, so devices trust your internal HTTPS sites. A self-signed CA is installed as a trusted root, other certificates as intermediate. Never upload a private key - it is refused.</p>
+{% elif ptype == 'vpn' %}
+<fieldset><legend>Type</legend>
+<label class="inline-label"><input type="radio" name="vpnkind" value="ikev2" checked> IKEv2 (built into macOS / iOS)</label>
+<label class="inline-label"><input type="radio" name="vpnkind" value="wireguard"> WireGuard (needs the free WireGuard app from the App Store)</label></fieldset>
+<label>Name shown on the device<input name="vpnname" maxlength="60" placeholder="Home VPN"></label>
+<fieldset data-kind="ikev2"><legend>IKEv2</legend>
+<label>Server<input name="server" placeholder="vpn.example.com"></label>
+<label>Remote identifier (empty = server)<input name="remoteid"></label>
+<label>Local identifier<input name="localid" placeholder="username or email"></label>
+<label class="inline-label"><input type="radio" name="ikeauth" value="eap" checked> Username + password (EAP)</label>
+<label class="inline-label"><input type="radio" name="ikeauth" value="psk"> Shared secret (PSK)</label>
+<label>Username (EAP)<input name="eapuser" autocomplete="off"></label>
+<label>Password (EAP, optional - asked on the device if empty)<input name="eappass" type="password" autocomplete="new-password"></label>
+<label>Shared secret (PSK)<input name="psk" type="password" autocomplete="new-password"></label>
+<label class="inline-label"><input type="checkbox" name="ondemand" value="1"> Always connect automatically (on demand)</label></fieldset>
+<fieldset data-kind="wireguard" hidden><legend>WireGuard</legend>
+<label>Tunnel configuration (as exported from the router / wg-quick)<textarea name="wgconf" rows="9" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = 10.0.0.2/32&#10;DNS = 10.0.0.1&#10;&#10;[Peer]&#10;PublicKey = …&#10;AllowedIPs = 0.0.0.0/0&#10;Endpoint = vpn.example.com:51820"></textarea></label>
+<p class="note">Each device needs its own key - make one profile per device. Pick macOS <b>or</b> iOS above (the app has a different ID on each). Format from WireGuard's own documentation.</p></fieldset>
+<p class="note">Secrets are stored encrypted on the server.</p>
+<script src="/static/vpnform.js"></script>
+{% elif ptype == 'mail' %}
+<label>Account description<input name="accountdesc" maxlength="80" placeholder="Work mail"></label>
+<label>Full name<input name="fullname" maxlength="120"></label>
+<label>Email address<input name="email" type="email" maxlength="255"></label>
+<label>Username (empty = asked on the device)<input name="username" autocomplete="off"></label>
+<label>Password (optional - asked on the device if empty)<input name="password" type="password" autocomplete="new-password"></label>
+<fieldset><legend>Incoming (IMAP)</legend><label>Server<input name="inhost" required></label><label>Port (empty = 993 / 143)<input name="inport" inputmode="numeric"></label>
+<label class="inline-label"><input type="checkbox" name="inssl" value="1" checked> Use SSL</label></fieldset>
+<fieldset><legend>Outgoing (SMTP)</legend><label>Server<input name="outhost" required></label><label>Port (empty = 587 / 25)<input name="outport" inputmode="numeric"></label>
+<label class="inline-label"><input type="checkbox" name="outssl" value="1" checked> Use SSL</label></fieldset>
+{% elif ptype == 'exchange' %}
+<p class="note">Pick macOS <b>or</b> iOS above - Apple uses a different payload for each (make two profiles for both).</p>
+<label>Server<input name="host" required placeholder="outlook.office365.com"></label>
+<label>Email address<input name="email" type="email"></label>
+<label>Username (empty = asked on the device)<input name="username" autocomplete="off"></label>
+<label>Password (optional)<input name="password" type="password" autocomplete="new-password"></label>
+{% elif ptype == 'notifications' %}
+<p class="note">On iPhone / iPad this only works on supervised devices; on Macs it always works. Bundle IDs: see <a href="/admin/apps">Apps → Installed on devices</a>.</p>
+<table class="list"><tr><th>App bundle ID</th><th>Allowed</th><th>Style</th><th>Lock screen</th><th>Badges</th><th>Sounds</th></tr>
+{% for i in range(6) %}<tr><td><input name="n{{ i }}_bundle" placeholder="{{ 'com.apple.mobilemail' if i == 0 else '' }}" aria-label="Bundle ID"></td>
+<td><input type="checkbox" name="n{{ i }}_enabled" value="1" checked aria-label="Allowed"></td>
+<td><select name="n{{ i }}_alert" aria-label="Alert style"><option value="1">Banner</option><option value="2">Alert</option><option value="0">None</option></select></td>
+<td><input type="checkbox" name="n{{ i }}_lock" value="1" checked aria-label="Lock screen"></td><td><input type="checkbox" name="n{{ i }}_badge" value="1" checked aria-label="Badges"></td>
+<td><input type="checkbox" name="n{{ i }}_sound" value="1" checked aria-label="Sounds"></td></tr>{% endfor %}</table>
+{% elif ptype == 'webclip' %}
+<label>Label<input name="label" maxlength="40" required placeholder="Intranet"></label>
+<label>URL<input name="url" type="url" required placeholder="https://"></label>
+<label class="inline-label"><input type="checkbox" name="removable" value="1" checked> User can remove it</label>
+<label class="inline-label"><input type="checkbox" name="fullscreen" value="1"> Open full screen (iPhone / iPad)</label>
+{% elif ptype == 'winpolicy' and not winmeta.count %}
+<p class="flash err">The Windows policy list isn't loaded yet - upload Microsoft's DDF zip under <a href="/admin/admins">Admins → Windows clients</a>.</p>
+{% elif ptype == 'winpolicy' %}
+<p class="note">For Windows 10/11 Pro, Enterprise and Education. {{ winmeta.count }} policies from {{ winmeta.source }}.
+Search, choose a value, <b>Add</b> - only what you add is sent to the PCs.</p>
+<div class="row filters"><input type="search" id="wpq" placeholder="Search e.g. camera, password, defender, update, usb…" aria-label="Search Windows policies">
+{% for t in ('camera', 'password', 'update', 'defender', 'bitlocker', 'usb', 'onedrive', 'edge', 'store', 'firewall') %}<button type="button" class="small grey wpchip" data-q="{{ t }}">{{ t }}</button>{% endfor %}</div>
+<div id="wpresults" class="wpresults"></div>
+<fieldset><legend>In this profile</legend><ul id="wpselected" class="wpselected"><li class="note" id="wpempty">Nothing added yet.</li></ul></fieldset>
+<input type="hidden" name="settings" id="wpsettings" value="[]">
+<p class="note">"Group Policy" entries are classic policies (ADMX): they can be switched on or off; options inside them can't be set here yet.
+Settings marked "user" apply to the signed-in user, the others to the whole PC.</p>
+<script src="/static/winpolicy.js"></script>
+{% elif ptype == 'firewall' %}
+<p>Turns on the macOS firewall.</p>
+<label class="inline-label"><input type="checkbox" name="BlockAllIncoming" value="1"> Block all incoming connections</label>
+<label class="inline-label"><input type="checkbox" name="EnableStealthMode" value="1"> Stealth mode (no answer to ping)</label>
+{% elif ptype == 'screenlock' %}
+<label>Screen saver after minutes (1-120)<input name="idleMinutes" inputmode="numeric" value="10"></label>
+<label>Ask for password after seconds (0 = immediately)<input name="askDelay" inputmode="numeric" value="0"></label>
+{% elif ptype == 'autoupdate' %}
+<p>macOS and App Store apps download and install updates automatically, including security responses.</p>
+{% elif ptype == 'custom' %}
+<label>File<input type="file" name="file" accept=".mobileconfig" required></label>
+<p class="note">Unsigned .mobileconfig (e.g. from iMazing Profile Editor or Apple Configurator). Profiles with another MDM are refused. Stored encrypted.</p>
+{% endif %}
+<div class="row"><button>Save profile</button><a class="button grey" href="/admin/profiles">Cancel</a></div>
+</form></section>
+{% endblock %}

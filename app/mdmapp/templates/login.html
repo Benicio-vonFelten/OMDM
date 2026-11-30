@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}
+<section class="card narrow"><h1>{{ org }} MDM</h1>
+<button type="button" id="passkey-login" class="wide">Sign in with a passkey</button>
+<p id="passkey-msg" class="flash err" hidden></p>
+<p class="note center">or with password + 2FA code</p>
+<form method="post" action="/admin/login" autocomplete="off">
+<label>Username<input name="username" required autofocus></label>
+<label>Password<input name="password" type="password" required></label>
+<label>2FA code<input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" required></label>
+<button>Log in</button></form></section>
+<script src="/static/passkey.js"></script>
+{% endblock %}

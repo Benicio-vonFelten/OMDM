@@ -1,0 +1,15 @@
+fastapi==0.165.0
+starlette==1.10.0
+uvicorn==0.55.0
+Jinja2==3.1.6
+python-multipart==0.0.34
+argon2-cffi==25.1.0
+PyOTP==2.12.2
+cryptography==50.0.2
+qrcode==8.2
+maxminddb==3.3.0
+tzdata==2026.6
+defusedxml==0.7.1
+webauthn==3.0.1
+cbor2==6.3.0
+pyOpenSSL==26.4.0

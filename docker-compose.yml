@@ -1,0 +1,50 @@
+# OMDM - written by install.sh. Secrets live in .env (chmod 600).
+services:
+  app:
+    build: ./app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MDM_DATA: /data
+      TMPDIR: /data/tmp                    # big .pkg uploads spool to disk, not RAM
+      NANOMDM_URL: http://nanomdm:9000
+    volumes: ["./data/app:/data"]
+    ports: ["127.0.0.1:${APP_PORT:-18100}:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [mdm]
+
+  nanomdm:
+    image: ghcr.io/micromdm/nanomdm:0.9.0
+    restart: unless-stopped
+    command: ["-storage", "filekv", "-storage-dsn", "/app/dbkv", "-ca", "/depot/ca.pem"]
+    environment:
+      NANOMDM_API: ${NANOMDM_API_KEY}
+      NANOMDM_WEBHOOK_URL: http://app:8080/internal/webhook
+      NANOMDM_WEBHOOK_HMAC_KEY: ${WEBHOOK_HMAC_KEY}
+    volumes: ["./data/nanomdm:/app/dbkv", "./data/scep/ca.pem:/depot/ca.pem:ro"]
+    ports: ["127.0.0.1:${NANOMDM_PORT:-18101}:9000"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [mdm]
+
+  scep:
+    build: ./scep
+    restart: unless-stopped
+    command: ["-depot", "/depot", "-port", "8080", "-crtvalid", "3650", "-csrverifierexec", "/usr/bin/scep-verify"]
+    environment:
+      SCEP_VERIFY_TOKEN: ${SCEP_VERIFY_TOKEN}
+    volumes: ["./data/scep:/depot"]
+    tmpfs: ["/tmp:size=1m,mode=1777"]        # the verify hook buffers one CSR here
+    ports: ["127.0.0.1:${SCEP_PORT:-18102}:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [mdm]
+
+networks:
+  mdm:
+    ipam:
+      config: [{subnet: "${MDM_SUBNET:-10.201.4.0/24}"}]

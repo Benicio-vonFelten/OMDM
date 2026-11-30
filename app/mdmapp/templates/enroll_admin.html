@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+{% if win_enabled %}<section class="card wincard"><h2>Windows PC</h2>
+<form method="post" action="/admin/windows/code"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button>New Windows enrollment code</button></form>
+<p class="note">Gives you a one-time password for "Enroll only in device management" on the PC.</p></section>{% endif %}
+<section class="card"><h1>Enroll a Mac, iPhone or iPad</h1>
+{% set au = auto_summary() %}<p class="note">When you approve a new device: {% if au %}<b>installed automatically:</b> {{ au|join(', ') }}{% else %}nothing is installed automatically (switch "Auto" on for profiles, Wi-Fi or apps if you want that){% endif %}.</p>
+<p>Creates a one-time link, valid for 24 hours. Open it on the Mac and install the profile. New Macs appear as <i>pending</i> until you approve them.</p>
+<form method="post" action="/admin/enroll"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+<label>For (label)<input name="label" maxlength="80" placeholder="e.g. MacBook Anna"></label><button>Create link</button></form>
+{% if new_url %}<p class="flash">Link (shown only now): <code class="sel">{{ new_url }}</code></p>{% endif %}
+</section>
+<section class="card"><h2>Recent links</h2>
+<form method="post" action="/admin/enroll/cleanup" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="small">Delete all used / expired links</button></form>
+<table><tr><th>Label</th><th>Created</th><th>Profile downloaded</th><th>Certificate issued</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.label }}</td><td>{{ r.created|ts }} ({{ r.created_by }})</td><td>{{ r.downloaded|ts }}</td><td>{{ r.scep_used|ts }}</td>
+<td>{% if r.expires > now and not r.scep_used %}<form method="post" action="/admin/enroll/{{ r.id }}/revoke" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="small">Revoke</button></form>{% else %}expired / used{% endif %}
+<form method="post" action="/admin/enroll/{{ r.id }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="small danger">Delete</button></form></td></tr>{% endfor %}
+</table></section>
+{% endblock %}

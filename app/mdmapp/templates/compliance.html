@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/compliance", "Devices"), ("/admin/compliance?tab=rules", "Rules")], "/admin/compliance?tab=rules" if tab == "rules" else "/admin/compliance") }}
+{% set bad = res|selectattr('1')|list %}{% set unknown = res|selectattr('1', 'none')|list %}
+{% if tab != "rules" %}<section class="card"><h1>Compliance</h1>
+<p><b class="good">{{ res|length - bad|length - unknown|length }} compliant</b> · <b class="bad">{{ bad|length }} not compliant</b>{% if unknown %} · <span class="note">{{ unknown|length }} no inventory yet</span>{% endif %}</p>
+<table class="list"><tr><th>Device</th><th>Status</th><th>Reasons</th></tr>
+{% for d, r in res %}<tr><td><a href="/admin/devices/{{ d.udid }}">{{ dname(d) }}</a></td>
+<td>{% if r is none %}<span class="pill">unknown</span>{% elif r %}<span class="pill bad">not compliant</span>{% else %}<span class="pill good">compliant</span>{% endif %}</td>
+<td>{{ (r or [])|join(', ') }}</td></tr>{% else %}<tr><td colspan="3">No approved devices.</td></tr>{% endfor %}</table></section>{% else %}
+<section class="card"><h1>Compliance rules</h1>
+<form method="post" action="/admin/compliance"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+{% for k, r in rules.items() %}<label class="inline-label"><input type="checkbox" name="rule_{{ k }}" value="1"{% if cfg.rules[k] %} checked{% endif %}> {{ r[0] }}</label><br>{% endfor %}
+<label>"Reported recently" means within days<input name="days" inputmode="numeric" value="{{ cfg.days }}"></label>
+<button>Save rules</button></form>
+<p class="note">Only checks what the device reports in its inventory. Nothing is changed on the devices.</p></section>{% endif %}
+{% endblock %}

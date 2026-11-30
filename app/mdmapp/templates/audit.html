@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+<section class="card"><h1>Audit log</h1>
+<form method="get" class="row filters">
+<select name="admin" aria-label="Admin"><option value="">All admins</option>{% for a in admins %}<option{% if f.admin == a %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+<select name="action" aria-label="Action"><option value="">All actions</option>{% for a in actions %}<option{% if f.action == a %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+<input type="search" name="q" value="{{ f.q }}" placeholder="Device, detail or IP" aria-label="Search">
+<label class="inline-label">From <input type="date" name="from" value="{{ f.from }}"></label>
+<label class="inline-label">To <input type="date" name="to" value="{{ f.to }}"></label>
+<button>Filter</button><a class="button grey" href="/admin/audit">Reset</a>
+<a class="button grey" href="/admin/export/audit.csv{% if qs %}?{{ qs }}{% endif %}">Export CSV</a></form>
+<p class="note">{{ total }} entries</p>
+<table class="list"><tr><th>Time</th><th>Admin</th><th>IP</th><th>Action</th><th>Target</th><th>Detail</th></tr>
+{% for r in rows %}<tr><td>{{ r.ts|ts }}</td><td>{{ r.admin }}</td><td>{{ r.ip }}</td><td>{{ r.action }}</td>
+<td>{% if r.target in names %}<a href="/admin/devices/{{ r.target }}">{{ names[r.target] }}</a>{% else %}{{ r.target }}{% endif %}</td><td>{{ r.detail }}</td></tr>{% endfor %}
+</table>
+{% if pages > 1 %}<p class="row">{% if p > 1 %}<a class="button grey" href="?p={{ p - 1 }}{% if qs %}&{{ qs }}{% endif %}">← Newer</a>{% endif %}
+<span class="note">Page {{ p }} of {{ pages }}</span>{% if p < pages %}<a class="button grey" href="?p={{ p + 1 }}{% if qs %}&{{ qs }}{% endif %}">Older →</a>{% endif %}</p>{% endif %}
+</section>
+{% endblock %}

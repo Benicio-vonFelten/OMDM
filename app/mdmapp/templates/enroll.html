@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}
+<section class="card narrow"><h1>{{ org }} device management</h1>
+{% if ok %}
+<p>Open this page <b>on the device you want to enroll</b> and download the profile. The link works only once.</p>
+<h3>Mac</h3><ol><li>Download the profile below.</li>
+<li>Open <b>System Settings → General → Device Management</b> (or search "Profiles"), double-click the downloaded profile and click <b>Install</b>.</li></ol>
+<h3>iPhone / iPad</h3><ol><li>Open this page in <b>Safari</b>, tap the button below and then <b>Allow</b>.</li>
+<li>Open <b>Settings</b> → <b>Profile Downloaded</b> (at the top) → <b>Install</b>, enter the passcode and confirm.</li></ol>
+<p><a class="button" href="/enroll/{{ token }}/profile.mobileconfig">Download enrollment profile</a></p>
+{% else %}<p>This link is no longer valid (used, revoked or older than 24 hours). Ask your administrator for a new one.</p>{% endif %}
+</section>
+{% endblock %}

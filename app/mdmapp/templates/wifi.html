@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs, auto %}{{ tabs([("/admin/profiles", "Configuration profiles"), ("/admin/wifi", "Wi-Fi networks")], "/admin/wifi") }}
+<section class="card"><h1>Wi-Fi networks</h1>
+<p>Save a network once, then add it to one Mac (device page) or many (Devices → tick Macs → "Add Wi-Fi network").
+Passwords are stored encrypted on the server.</p>
+<form method="post" action="/admin/wifi" class="cols"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+<label>Name in the MDM<input name="name" maxlength="80" placeholder="Office Wi-Fi"></label>
+<label>SSID<input name="ssid" required maxlength="32"></label>
+<label>Security<select name="security"><option value="WPA2">WPA2 Personal</option><option value="WPA3">WPA3 Personal</option><option value="Any">WPA2/WPA3 Personal</option><option value="Enterprise">WPA2/3 Enterprise (802.1X)</option><option value="None">Open</option></select></label>
+<label>Password<input name="password" type="password" autocomplete="new-password"></label>
+<label class="inline-label"><input type="checkbox" name="hidden" value="1"> Hidden network</label>
+<fieldset><legend>Enterprise only</legend>
+<label>Username (leave empty = each user is asked when connecting)<input name="username" autocomplete="off"></label>
+<label>EAP<select name="eap"><option>PEAP</option><option>TTLS</option></select></label>
+<label>RADIUS server name(s), comma separated<input name="server_names" placeholder="radius.example.org"></label>
+<label>RADIUS CA certificate (PEM, optional)<textarea name="ca_pem" rows="3"></textarea></label></fieldset>
+<button>Save network</button></form></section>
+<section class="card"><table><tr><th>Name</th><th>SSID</th><th>Security</th><th>Login</th><th>New devices</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ r.ssid }}{% if r.hidden %} (hidden){% endif %}</td><td>{{ r.security }}{% if r.security == 'Enterprise' %} / {{ r.eap }}{% endif %}</td>
+<td>{% if r.security == 'Enterprise' %}{{ r.username or 'asks the user' }}{% elif r.security == 'None' %}-{% else %}password saved{% endif %}</td>
+<td>{{ auto("wifi", r, "/admin/wifi", sess.csrf) }}</td><td><form method="post" action="/admin/wifi/{{ r.id }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="small danger">Delete</button></form></td></tr>{% endfor %}
+</table><p class="note">Deleting here does not remove the network from Macs - remove its profile on the device page for that.</p></section>
+{% endblock %}

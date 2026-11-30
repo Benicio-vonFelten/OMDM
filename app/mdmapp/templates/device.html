@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ sess.csrf }}">{% endmacro %}
+{% macro confirm(label) %}
+<label>Type the device name <code>{{ d.name or d.serial or d.udid }}</code><input name="confirm" required autocomplete="off"></label>
+<label>2FA code<input name="code" inputmode="numeric" required autocomplete="off"></label>
+<button class="danger">{{ label }}</button>{% endmacro %}
+{% block body %}
+{% set info = d.info|jl or {} %}{% set sec = d.security|jl or {} %}
+{% set apps = d.apps|jl or [] %}{% set profs = d.profiles|jl or [] %}
+{% set ios = d.platform == 'ios' %}{% set osname = 'iOS' if ios else 'macOS' %}{% set sup = info.IsSupervised %}
+{% set g = d.geo|jl or {} %}{% set o = osstatus(d) %}
+{% set kind = (('iPad' if (d.model or '').startswith('iPad') else 'iPhone') if ios else 'Mac') %}
+<section class="card"><div class="devtop"><div class="devinfo">
+<h1>{{ d|dname }} <span class="st {{ d.status }}">{{ d.status }}</span></h1>
+{% if d.label and d.name %}<p class="sub">Device name: {{ d.name }}</p>{% endif %}
+{% set comp = compliant(d) %}{% if comp is not none %}<p>{% if comp %}<a href="/admin/compliance" class="pill bad">not compliant</a> <span class="note">{{ comp|join(', ') }}</span>{% else %}<a href="/admin/compliance" class="pill good">compliant</a>{% endif %}</p>{% endif %}
+<details class="labeledit"><summary class="note">Set label</summary>
+<form method="post" action="/admin/label/{{ d.udid }}" class="row">{{ csrf() }}<input name="label" value="{{ d.label or '' }}" maxlength="60" placeholder="e.g. office-imac" aria-label="Label"><button>Save</button></form>
+<p class="note">Only used in this MDM - the device keeps its own name. Empty = use the device name.</p></details>
+<div class="facts">
+<div><span class="lbl">Category</span><b>{{ kind }}</b></div>
+<div><span class="lbl">Device</span><b>{{ info.ModelName or d.model or '-' }}</b></div>
+<div><span class="lbl">Software</span><b class="{{ 'bad' if o and o.state == 'update' else '' }}">{{ osname }} {{ d.os_version or '-' }}</b>
+{% if o and o.state == 'update' %}<span class="bad small">update to {{ o.latest }} available{% if o.newest != o.latest %} (or {{ osname }} {{ o.newest }}){% endif %}</span>
+{% elif o and o.state == 'upgrade' %}<span class="note">up to date - {{ osname }} {{ o.newest }} available</span>
+{% elif o %}<span class="good small">latest</span>{% endif %}</div>
+<div><span class="lbl">Serial number</span><b>{{ d.serial or '-' }}</b></div>
+<div><span class="lbl">Last reported</span><b>{% set ds = devstate(d) %}<span class="dot {{ ds[0] }}"></span>{{ ds[1] }}</b><span class="note">last answer {{ d.last_seen|ago }}{% if ds[0] == "sleep" %} - postpones commands until someone wakes it / logs in{% endif %}</span>
+<span class="note">{{ d.last_seen|ts }}</span></div>
+<div><span class="lbl">Public IP</span><b>{{ d.public_ip or '-' }}</b>{% if g.city or g.country %}<span class="note">{{ g.city }}{% if g.region %}, {{ g.region }}{% endif %}, {{ g.country }}</span>{% endif %}</div>
+</div></div>
+<div class="devmap">{% set m = mapview(g.lat, g.lon) if g else none %}
+{% if m %}<svg class="map" viewBox="0 0 {{ m.w }} {{ m.h }}" role="img" aria-label="approximate location">
+{% for t in m.tiles %}<image href="/admin/tile/{{ t.z }}/{{ t.x }}/{{ t.y }}.png" x="{{ t.px }}" y="{{ t.py }}" width="256" height="256"/>{% endfor %}
+<circle cx="{{ m.mx }}" cy="{{ m.my }}" r="34" fill="#2f6fde" fill-opacity="0.15" stroke="#2f6fde" stroke-width="1.5"/>
+<circle cx="{{ m.mx }}" cy="{{ m.my }}" r="7" fill="#2f6fde" stroke="#fff" stroke-width="2.5"/></svg>
+<p class="maplbl"><b>{{ g.city or g.country }}</b> - approximate, from the public IP (not GPS)<br>
+<a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer" target="_blank">© OpenStreetMap</a> ·
+<a href="https://db-ip.com" rel="noopener noreferrer" target="_blank">IP Geolocation by DB-IP</a></p>
+{% else %}<div class="nomap">No location yet - it appears after the next check-in from a public network.</div>{% endif %}
+</div></div>
+<div class="row">
+<a class="button" href="/admin/devices/{{ d.udid }}/inventory">Detailed inventory</a>
+<form method="post" action="/admin/devices/{{ d.udid }}/refresh">{{ csrf() }}<button>Refresh inventory</button></form>
+{% if d.status == 'approved' %}<a class="button" href="#lock">Lock</a>{% endif %}
+{% if d.status == 'pending' %}<form method="post" action="/admin/devices/{{ d.udid }}/approve">{{ csrf() }}<button class="ok">Approve this {{ ('iPad' if (d.model or '').startswith('iPad') else 'iPhone') if ios else 'Mac' }}</button></form>{% endif %}
+</div>
+{% if d.status == 'approved' %}
+<div class="modal" id="lock"><div class="box"><h2>Lock {{ d|dname }}</h2>
+<form method="post" action="/admin/devices/{{ d.udid }}/lock">{{ csrf() }}
+<label>Message on the lock screen (optional)<input name="message" maxlength="200"></label>
+<label>Phone number (optional)<input name="phone" maxlength="40"></label>
+{% if ios %}<label class="inline-label"><input type="checkbox" name="ack" value="1" required> Lock the screen now</label>
+<p class="note">The {{ 'iPad' if (d.model or '').startswith('iPad') else 'iPhone' }} locks immediately and unlocks with its own passcode (no PIN from here).</p>
+{% else %}<label class="inline-label"><input type="checkbox" name="ack" value="1" required> The Mac restarts right away - unsaved work is lost</label>
+<p class="note">You need the 6-digit PIN to unlock it - it appears in the command list below.</p>{% endif %}
+<div class="row"><button class="warn">Lock now</button><a class="button grey" href="#">Cancel</a></div></form></div></div>
+{% endif %}
+{% if d.status == 'pending' %}<p class="note">Pending devices only get inventory requests. Approve it if you know this device - only then can you send settings, Wi-Fi, apps, lock or wipe.</p>{% endif %}
+</section>
+
+<section class="card"><div class="cols2">
+<div class="storage">{% set dn = donut((info.DeviceCapacity or 0) - (info.AvailableDeviceCapacity or 0), info.DeviceCapacity) if info.DeviceCapacity else none %}
+<h2>Storage</h2>{% if dn %}<div class="storagebox"><svg class="donut" viewBox="0 0 100 100" role="img" aria-label="storage used">
+<circle cx="50" cy="50" r="{{ dn.r }}" fill="none" stroke="#e2e8f0" stroke-width="12"/>
+<circle cx="50" cy="50" r="{{ dn.r }}" fill="none" stroke="{{ '#c53030' if dn.pct >= 90 else '#2f6fde' }}" stroke-width="12" stroke-dasharray="{{ dn.dash }} {{ dn.circ }}" transform="rotate(-90 50 50)"/>
+<text x="50" y="52" text-anchor="middle" font-size="16" font-weight="600" fill="#1d2330">{{ dn.pct }}%</text>
+<text x="50" y="66" text-anchor="middle" font-size="9" fill="#5b6475">used</text></svg>
+<dl class="kv"><dt>Free</dt><dd>{{ info.AvailableDeviceCapacity|round(1) }} GB</dd><dt>Total</dt><dd>{{ info.DeviceCapacity|round(1) }} GB</dd>
+{% if ios %}<dt>Battery</dt><dd>{% if info.BatteryLevel %}{{ ((info.BatteryLevel or 0) * 100)|round|int }} %{% else %}-{% endif %}</dd>
+{% else %}<dt>Encrypted</dt><dd>{{ 'FileVault on' if sec.FDE_Enabled else ('FileVault off' if sec else '-') }}</dd>{% endif %}</dl></div>
+{% else %}<p class="note">No data yet - refresh the inventory.</p>{% endif %}</div>
+<div><h2>Security &amp; status</h2><table class="kvtable">
+{% if ios %}
+<tr><td>Passcode</td><td>{% if sec.PasscodePresent %}<span class="good">set</span>{% elif sec %}<span class="bad">none</span>{% else %}-{% endif %}</td></tr>
+<tr><td>Find My</td><td>{{ 'on' if info.IsDeviceLocatorServiceEnabled else ('off' if info else '-') }}</td></tr>
+<tr><td>Phone number</td><td>{{ info.PhoneNumber or '-' }}</td></tr>
+<tr><td>Carrier</td><td>{{ info.CurrentCarrierNetwork or info.SubscriberCarrierNetwork or '-' }}{% if info.IsRoaming %} (roaming){% endif %}</td></tr>
+<tr><td>iCloud backup</td><td>{{ info.LastCloudBackupDate or ('off' if info and not info.IsCloudBackupEnabled else '-') }}</td></tr>
+{% else %}
+<tr><td>FileVault</td><td>{% if sec.FDE_Enabled %}<span class="good">on</span>{% elif sec %}<span class="bad">off</span>{% else %}-{% endif %}</td></tr>
+<tr><td>Firewall</td><td>{% if sec.FirewallSettings and sec.FirewallSettings.FirewallEnabled %}<span class="good">on</span>{% elif sec %}<span class="bad">off</span>{% else %}-{% endif %}</td></tr>
+<tr><td>System Integrity Protection</td><td>{{ 'on' if info.SystemIntegrityProtectionEnabled else ('off' if info else '-') }}</td></tr>
+{% endif %}
+<tr><td>Activation Lock</td><td>{{ 'on' if info.IsActivationLockEnabled else ('off' if info else '-') }}</td></tr>
+<tr><td>Supervised</td><td>{{ 'yes' if sup else 'no' }}</td></tr>
+<tr><td>Enrolled</td><td>{{ d.enrolled_at|ts }}</td></tr>
+<tr><td>Last inventory</td><td>{{ d.last_inventory|ts }}</td></tr>
+<tr><td>UDID</td><td><code>{{ d.udid }}</code></td></tr>
+</table></div></div></section>
+
+{% if d.status == 'approved' %}
+<section class="card"><h2>Actions</h2>
+{% if ios and not sup %}<p class="note">Restart, shut down, Lost Mode/location and forced updates need a supervised iPhone/iPad (Apple Business Manager).</p>
+{% else %}<div class="row">
+<form method="post" action="/admin/devices/{{ d.udid }}/restart">{{ csrf() }}<input type="hidden" name="notify" value="1"><button>Restart{% if not ios %} (ask user){% endif %}</button></form>
+<form method="post" action="/admin/devices/{{ d.udid }}/shutdown">{{ csrf() }}<button>Shut down</button></form>
+{% if not ios %}<form method="post" action="/admin/devices/{{ d.udid }}/autoupdate">{{ csrf() }}<button>Turn on automatic updates</button></form>{% endif %}
+</div>{% if not ios %}<p class="note">Forcing a macOS update needs a supervised Mac (Apple Business Manager). "Automatic updates" makes the Mac install updates by itself.</p>{% endif %}{% endif %}</section>
+
+<section class="card"><h2>Wi-Fi</h2>
+{% if nets %}<form method="post" action="/admin/devices/{{ d.udid }}/wifi" class="row">{{ csrf() }}
+<select name="network">{% for n in nets %}<option value="{{ n.id }}">{{ n.name }} ({{ n.ssid }})</option>{% endfor %}</select><button>Add to this Mac</button></form>
+{% else %}<p>Save networks under <a href="/admin/wifi">Wi-Fi</a> first - then you can add them to one or many Macs.</p>{% endif %}
+</section>
+
+<section class="card"><h2>Software</h2>
+{% if ios %}<p class="note">Installing apps on iPhone/iPad needs Apple Business (Apps and Books) - not connected.</p>
+{% elif pkgs %}<form method="post" action="/admin/devices/{{ d.udid }}/install" class="row">{{ csrf() }}
+<select name="package">{% for p in pkgs %}<option value="{{ p.id }}">{{ p.name }} {{ p.version }}</option>{% endfor %}</select><button>Install</button></form>
+{% else %}<p>Upload packages under <a href="/admin/packages">Packages</a> first.</p>{% endif %}
+<h3>Configuration profile</h3>
+{% if libprofs %}<form method="post" action="/admin/devices/{{ d.udid }}/libprofile" class="row">{{ csrf() }}
+<select name="lib_profile">{% for p in libprofs %}{% if p.platform in ('all', d.platform or 'macos') %}<option value="{{ p.id }}">{{ p.name }}</option>{% endif %}{% endfor %}</select><button>Install profile</button></form>{% endif %}
+<p class="note">Profiles come from the <a href="/admin/profiles">Profiles</a> library - or upload a one-off file:</p>
+<form method="post" action="/admin/devices/{{ d.udid }}/profile-upload" enctype="multipart/form-data" class="row">{{ csrf() }}
+<input type="file" name="file" accept=".mobileconfig" required><button>Install profile</button></form>
+<p class="note">Unsigned .mobileconfig (e.g. from iMazing Profile Editor). Profiles with another MDM are refused.</p></section>
+{% endif %}
+
+<section class="card"><h2>Profiles on this Mac ({{ profs|length }})</h2><table>
+{% for p in profs|byname %}<tr><td>{{ p.name }}</td><td><code>{{ p.id }}</code></td><td>{{ 'managed' if p.managed else '' }}</td>
+<td>{% if d.status == 'approved' and p.id != enroll_id and p.managed %}<form method="post" action="/admin/devices/{{ d.udid }}/profile-remove" class="inline">{{ csrf() }}<input type="hidden" name="identifier" value="{{ p.id }}"><button class="small">Remove</button></form>{% endif %}</td></tr>{% endfor %}
+</table></section>
+
+<section class="card"><details><summary><h2 class="inline">Apps ({{ apps|length }})</h2></summary><table>
+{% for a in apps|byname %}<tr><td>{{ a.name }}</td><td>{{ a.version or '' }}</td><td><code>{{ a.id }}</code></td>
+<td>{% if d.status == 'approved' and a.id %}<form method="post" action="/admin/devices/{{ d.udid }}/app-remove" class="inline">{{ csrf() }}<input type="hidden" name="bundle_id" value="{{ a.id }}"><button class="small">Remove</button></form>{% endif %}</td></tr>{% endfor %}
+</table><p class="note">Only apps installed by this MDM can be removed.</p></details></section>
+
+<section class="card"><h2>History</h2>{% if history %}<table class="list"><tr><th>Time</th><th>Admin</th><th>Action</th><th>Detail</th></tr>
+{% for r in history %}<tr><td>{{ r.ts|ts }}</td><td>{{ r.admin }}</td><td>{{ r.action }}</td><td>{{ r.detail }}</td></tr>{% endfor %}</table>
+<p class="note"><a href="/admin/audit?q={{ d.udid }}">Full audit log for this device</a></p>{% else %}<p class="note">No admin actions yet.</p>{% endif %}</section>
+<section class="card"><h2>Commands</h2><table><tr><th>Sent</th><th>By</th><th>Command</th><th>Status</th><th>Info</th></tr>
+{% for c in cmds %}<tr><td>{{ c.created|ts }}</td><td>{{ c.created_by }}</td><td>{{ c.summary }}</td>
+<td><span class="st {{ c.status }}">{{ c.status }}</span></td>
+<td>{% if c.secret %}PIN <code class="sel">{{ c.secret }}</code> {% endif %}{{ c.error or '' }}</td></tr>{% endfor %}
+</table></section>
+
+{% if sess.role == "admin" %}<section class="card danger-zone"><h2>Danger zone</h2>
+{% if d.status == 'approved' %}
+<details><summary>Erase (wipe){% if ios %} - the mobile data plan (eSIM) is kept{% endif %}</summary><form method="post" action="/admin/devices/{{ d.udid }}/erase">{{ csrf() }}{{ confirm("Erase ALL data on this Mac") }}</form></details>
+{% endif %}
+{% if d.status != 'removed' %}<details><summary>Remove from MDM (unenroll)</summary><form method="post" action="/admin/devices/{{ d.udid }}/unenroll">{{ csrf() }}{{ confirm("Unenroll") }}</form>
+<p class="note">Removes the MDM profile and everything it installed. The Mac keeps its data.</p></details>{% endif %}
+<details><summary>Forget (delete from this list)</summary><form method="post" action="/admin/devices/{{ d.udid }}/forget">{{ csrf() }}{{ confirm("Forget device") }}</form></details>
+</section>{% endif %}
+{% endblock %}

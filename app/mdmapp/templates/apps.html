@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/packages", "Library (install)"), ("/admin/apps", "Installed on devices")], "/admin/apps") }}
+{% if one %}
+<section class="card"><p><a href="/admin/apps">← All apps</a></p><h1>{{ one.name }}</h1><p class="note">{{ one.id }}</p>
+<p>{% for v, n in one.versions.most_common() %}<span class="pill">{{ v }} × {{ n }}</span> {% endfor %}</p>
+<table class="list"><tr><th>Device</th><th>Version</th></tr>
+{% for d, v in one.devices|sort(attribute='1', reverse=true) %}<tr><td><a href="/admin/devices/{{ d.udid }}">{{ dname(d) }}</a></td><td>{{ v or '-' }}</td></tr>{% endfor %}</table></section>
+{% else %}
+<section class="card"><h1>Apps on all devices</h1>
+<form method="get" class="row filters"><input type="search" name="q" value="{{ q }}" placeholder="Search app or bundle ID" aria-label="Search apps">
+<button>Search</button><a class="button grey" href="/admin/export/apps.csv">Export CSV</a></form>
+<p class="note">{{ total }} apps{% if total > rows|length %} (first {{ rows|length }} shown){% endif %}. From the latest inventory of each device.</p>
+<table class="list"><tr><th>App</th><th>Bundle ID</th><th>Devices</th><th>Versions</th></tr>
+{% for e in rows %}<tr><td><a href="/admin/apps?app_id={{ e.id|urlencode }}">{{ e.name }}</a></td><td class="note">{{ e.id }}</td><td>{{ e.devices|length }}</td>
+<td>{% for v, n in e.versions.most_common(4) %}<span class="pill">{{ v }}{% if n > 1 %} × {{ n }}{% endif %}</span> {% endfor %}{% if e.versions|length > 4 %}…{% endif %}</td></tr>
+{% else %}<tr><td colspan="4">No apps found.</td></tr>{% endfor %}</table></section>
+{% endif %}
+{% endblock %}

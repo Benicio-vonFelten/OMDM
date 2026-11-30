@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% macro csrf() %}<input type="hidden" name="csrf" value="{{ sess.csrf }}">{% endmacro %}{% block body %}
+<section class="card"><h1>Admins</h1>
+<table class="list"><tr><th>Username</th><th>Role</th><th>Sign-in</th><th>Last login</th><th></th></tr>
+{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == sess.admin_id %} <span class="note">(you)</span>{% endif %}</td>
+<td>{% if a.id == sess.admin_id %}{{ a.role }}{% else %}<form method="post" action="/admin/admins/{{ a.id }}/role" class="row">{{ csrf() }}
+<select name="role" aria-label="Role">{% for k in roles %}<option value="{{ k }}"{% if a.role == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select><button class="grey">Change</button></form>{% endif %}</td>
+<td>{{ 'passkeys only' if a.passkey_only else 'password + 2FA' }}{% if a.npasskeys %}, {{ a.npasskeys }} passkey(s){% endif %}</td>
+<td>{{ a.last_login|ts if a.last_login else 'never' }}</td>
+<td>{% if a.id != sess.admin_id %}<details><summary class="note">More</summary>
+<form method="post" action="/admin/admins/{{ a.id }}/reset-password">{{ csrf() }}<button class="grey">New password</button></form>
+<form method="post" action="/admin/admins/{{ a.id }}/reset-2fa">{{ csrf() }}<button class="grey">New 2FA code</button></form>
+<form method="post" action="/admin/admins/{{ a.id }}/delete">{{ csrf() }}<label class="inline-label"><input type="checkbox" required> sure</label> <button class="danger">Delete</button></form>
+</details>{% endif %}</td></tr>{% endfor %}</table>
+<h2>Add admin</h2>
+<form method="post" action="/admin/admins" class="row">{{ csrf() }}<input name="username" placeholder="Username" required maxlength="64" aria-label="Username">
+<select name="role" aria-label="Role">{% for k in roles %}<option value="{{ k }}"{% if k == 'helpdesk' %} selected{% endif %}>{{ k }}</option>{% endfor %}</select><button>Create</button></form>
+<ul class="note">{% for k, v in roles.items() %}<li>{{ v }}</li>{% endfor %}</ul>
+<p class="note">A password and a 2FA QR code are shown once - give them to the person. They can add a passkey after the first login.</p></section>
+
+{% if win is defined %}<section class="card wincard"><h2>Windows clients</h2>
+<form method="post" action="/admin/windows/settings">{{ csrf() }}
+<label class="inline-label"><input type="checkbox" name="enabled" value="1"{% if win.enabled %} checked{% endif %}> Allow Windows PCs to enroll and be managed</label>
+<label>PCs check in every … minutes<input name="poll_minutes" inputmode="numeric" value="{{ win.poll_minutes }}"></label>
+<button>Save</button></form>
+<p class="note">Needs Windows 10/11 Pro, Enterprise or Education and the DNS name <code>{{ win_host }}</code> pointing to this server.
+The check-in interval applies to PCs enrolled after a change.</p>
+<h3>Windows policy list</h3>
+<p class="note">{% if winmeta.count %}{{ winmeta.count }} policies loaded ({{ winmeta.source }}).{% else %}Not loaded yet.{% endif %}
+Download Microsoft's "DDF v2" zip from <a href="https://www.microsoft.com/download/details.aspx?id=108388" rel="noopener">microsoft.com</a> and upload it here - the list is built on this server.</p>
+<form method="post" action="/admin/windows/ddf" enctype="multipart/form-data" class="row">{{ csrf() }}<input type="file" name="file" accept=".zip" required aria-label="DDF zip"><button>Upload</button></form>
+</section>{% endif %}
+<section class="card"><h2>API tokens</h2>
+<p class="note">Read-only access to devices, apps and compliance from your LAN (scripts, Home Assistant…). <code>Authorization: Bearer &lt;token&gt;</code></p>
+{% if tokens %}<table class="list"><tr><th>Name</th><th>Token</th><th>Created</th><th>Last used</th><th>Expires</th><th></th></tr>
+{% for t in tokens %}<tr><td>{{ t.name }}</td><td><code>{{ t.prefix }}…</code></td><td>{{ t.created|ts }} by {{ t.created_by }}</td>
+<td>{{ (t.last_used|ts ~ ' from ' ~ t.last_ip) if t.last_used else 'never' }}</td>
+<td>{% if t.expires %}<span class="{{ 'bad' if t.expires < now else '' }}">{{ t.expires|ts }}</span>{% else %}never{% endif %}</td>
+<td><form method="post" action="/admin/tokens/{{ t.id }}/delete">{{ csrf() }}<button class="danger">Delete</button></form></td></tr>{% endfor %}</table>{% endif %}
+<form method="post" action="/admin/tokens" class="row">{{ csrf() }}<input name="name" placeholder="Name, e.g. Home Assistant" maxlength="60" aria-label="Token name">
+<select name="days" aria-label="Expiry"><option value="30">30 days</option><option value="365" selected>1 year</option><option value="0">never expires</option></select><button>Create token</button></form>
+</section>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs, auto %}{{ tabs([("/admin/packages", "Library (install)"), ("/admin/apps", "Installed on devices")], "/admin/packages") }}
+<section class="card"><h1>Mac apps (.pkg)</h1>
+<p>Signed installer packages (.pkg, "distribution" packages as most vendors ship them). Macs download them over HTTPS from a secret link and check the SHA-256.</p>
+<form method="post" action="/admin/packages" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+<label>Name<input name="name" required maxlength="80" placeholder="Google Chrome"></label>
+<label>Bundle ID<input name="bundle_id" required placeholder="com.google.Chrome"></label>
+<label>Version<input name="version" required placeholder="1.0"></label>
+<label>File<input type="file" name="file" accept=".pkg" required></label><button>Upload</button></form>
+</section>
+<section class="card"><table><tr><th>Name</th><th>Version</th><th>Bundle ID</th><th>Size</th><th>SHA-256</th><th>New devices</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ r.version }}</td><td>{{ r.bundle_id }}</td><td>{{ (r.size / 1048576)|round(1) }} MB</td><td><code>{{ r.sha256[:16] }}…</code></td><td>{{ auto("package", r, "/admin/packages", sess.csrf) }}</td>
+<td><form method="post" action="/admin/packages/{{ r.id }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="small danger">Delete</button></form></td></tr>{% endfor %}
+</table></section>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}{% from "_charts.html" import ring, hbars, vcols %}{% block body %}
+<section class="card">
+{% if apns.ok %}
+  <p>NanoMDM running. Apple push certificate valid until <b>{{ apns.not_after or 'unknown - run install.sh again' }}</b>
+  {% if apns.days is not none and apns.days < 30 %}<span class="bad">- only {{ apns.days }} days left! Renew it at identity.apple.com with the same Apple Account.</span>{% endif %}</p>
+{% else %}<p class="bad">NanoMDM problem: {{ apns.error }}</p>{% endif %}
+</section>
+
+{% if w.total %}<section class="widgets">
+{{ ring("Devices by type", w.platform) }}{{ ring("Reachable now", w.online) }}{{ ring("OS up to date", w.updates) }}{{ ring("Encryption / passcode", w.encryption) }}
+{{ hbars("macOS versions", w.macos) }}{{ hbars("iOS versions", w.ios) }}{{ vcols("Enrollments by month", w.months) }}{{ hbars("Models", w.models) }}
+</section>{% endif %}
+
+{% if bulk %}<section class="card">
+<h2>{{ bulk.action }}</h2>
+{% if bulk.error %}<p class="flash err">{{ bulk.error }}</p>{% endif %}
+{% if bulk.done %}<p>Sent to {{ bulk.done|length }} Mac(s){% if bulk.pushfail %} <span class="bad">(push to Apple failed - check the APNs certificate)</span>{% endif %}:</p>
+<table>{% for x in bulk.done %}<tr><td><a href="/admin/devices/{{ x.udid }}">{{ x.name }}</a></td><td>{% if x.pin %}PIN <code class="sel">{{ x.pin }}</code>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% if bulk.skipped %}<p class="note">Skipped:</p><ul class="note">{% for x in bulk.skipped %}<li>{{ x.name }} - {{ x.why or 'not approved / removed' }}</li>{% endfor %}</ul>{% endif %}
+</section>{% endif %}
+
+<section class="card"><div class="row spread"><h1>Devices</h1><a class="button grey" href="/admin/export/devices.csv">Export CSV</a></div>
+{% if not devices %}<p>No Macs yet. Create an enrollment link under <a href="/admin/enroll">Enroll</a>.</p>{% else %}
+<form method="post" action="/admin/bulk"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+<table><tr><th></th><th>Name</th><th>Status</th><th>Model</th><th>OS</th><th>Public IP / location</th><th>Compliance</th><th>Last reported</th></tr>
+{% for d in devices %}{% set g = d.geo|jl or {} %}<tr{% if d.platform == 'windows' %} class="win"{% endif %}>
+<td>{% if d.status != 'removed' %}<input type="checkbox" name="udid" value="{{ d.udid }}">{% endif %}</td>
+<td><a href="/admin/devices/{{ d.udid }}">{{ d|dname }}</a>{% if d.label and d.name %}<br><span class="note">{{ d.name }}</span>{% endif %}</td>
+<td><span class="st {{ d.status }}">{{ d.status }}</span></td><td>{{ d.model or '' }}</td>{% set o = osstatus(d) %}<td><span class="{{ 'bad' if o and o.state == 'update' else '' }}">{{ 'Windows' if d.platform == 'windows' else 'iOS' if d.platform == 'ios' else 'macOS' }} {{ d.os_version or '' }}</span>{% if o and o.state == 'update' %}<br><span class="note">→ {{ o.latest }}</span>{% endif %}</td>
+<td>{{ d.public_ip or '-' }}{% if g.city or g.country %}<br><span class="note">{{ g.city }}{% if g.city %}, {% endif %}{{ g.country }}</span>{% endif %}</td>
+<td>{% set comp = compliant(d) %}{% if comp is none %}<span class="note">-</span>{% elif comp %}<span class="pill bad" title="{{ comp|join(', ') }}">not compliant</span>{% else %}<span class="pill good">compliant</span>{% endif %}</td>
+<td>{% set ds = devstate(d) %}<span class="dot {{ ds[0] }}"></span>{{ ds[1] }}{% if ds[0] != 'off' %}<br><span class="note">{{ d.last_seen|ago }}</span>{% endif %}</td></tr>{% endfor %}
+</table>
+<fieldset class="bulk"><legend>Selected devices</legend>
+<label class="inline-label"><input type="checkbox" name="all" value="1"> all devices (instead of the ticked ones)</label>
+<label>Action<select name="action">
+<option value="refresh">Refresh inventory</option><option value="restart">Restart</option><option value="shutdown">Shut down</option>
+<option value="lock">Lock</option><option value="autoupdate">Turn on automatic updates</option>
+<option value="install">Install Mac package ↓</option><option value="wifi">Add Wi-Fi network ↓</option><option value="libprofile">Install configuration profile ↓</option></select></label>
+<label>Mac package<select name="package"><option value="">-</option>{% for p in pkgs %}<option value="{{ p.id }}">{{ p.name }} {{ p.version }}</option>{% endfor %}</select></label>
+<label>Wi-Fi network<select name="network"><option value="">-</option>{% for n in nets %}<option value="{{ n.id }}">{{ n.name }}</option>{% endfor %}</select></label>
+<label>Configuration profile<select name="lib_profile"><option value="">-</option>{% for p in libprofs %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label>Lock message (optional)<input name="message" maxlength="200"></label>
+<label class="inline-label"><input type="checkbox" name="ack" value="1"> For Lock: confirm (Macs restart immediately and lose unsaved work; iPhones just lock)</label>
+<button>Run on selected devices</button>
+<p class="note">Only approved devices get settings, apps and lock (inventory works for pending ones too). Wipe is only possible one device at a time.</p>
+</fieldset></form>{% endif %}</section>
+{% endblock %}

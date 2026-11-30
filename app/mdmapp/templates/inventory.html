@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block body %}
+<section class="card"><h1>{{ d.name or d.udid }} - inventory</h1>
+{% set o = osstatus(d) %}<p>macOS <span class="{{ 'bad' if o and o.state == 'update' else '' }}">{{ d.os_version or '-' }}</span>{% if o %} - latest for this Mac: {{ o.newest }}{% if o.state == 'update' %} (update {{ o.latest }} available){% endif %}{% endif %}</p>
+<p><a href="/admin/devices/{{ d.udid }}">← back to the device</a> · last inventory {{ d.last_inventory|ts }}</p>
+<p class="note">Apple's MDM does not give a Mac's location or local IP address. The location below is estimated from the public IP the Mac uses to reach the MDM.</p></section>
+
+<section class="card"><h2>Network &amp; location</h2>
+{% set g = d.geo|jl or {} %}
+<dl class="grid"><dt>Public IP</dt><dd>{{ d.public_ip or '-' }}</dd><dt>Seen</dt><dd>{{ d.ip_seen|ts }}</dd>
+<dt>Location (approx.)</dt><dd>{% if g %}{{ g.city }}{% if g.region %}, {{ g.region }}{% endif %}, {{ g.country }}{% else %}-{% endif %}</dd>
+<dt>Map</dt><dd>{% if g.lat is not none and g.lon is not none and g.lat %}<a href="https://www.openstreetmap.org/?mlat={{ g.lat }}&amp;mlon={{ g.lon }}#map=11/{{ g.lat }}/{{ g.lon }}" rel="noopener noreferrer" target="_blank">OpenStreetMap</a>{% else %}-{% endif %}</dd></dl>
+<h3>Recent public IPs</h3><table><tr><th>IP</th><th>Location (approx.)</th><th>First seen</th><th>Last seen</th></tr>
+{% for h in hist %}{% set hg = h.geo|jl or {} %}<tr><td>{{ h.ip }}</td><td>{{ hg.city }}{% if hg.city %}, {% endif %}{{ hg.country }}</td><td>{{ h.first_seen|ts }}</td><td>{{ h.last_seen|ts }}</td></tr>{% endfor %}</table>
+<p class="note"><a href="https://db-ip.com" rel="noopener noreferrer" target="_blank">IP Geolocation by DB-IP</a></p></section>
+
+<section class="card"><h2>Security</h2>{% if sec %}<table>{% for k, v in sec %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>{% else %}<p>No data yet - refresh the inventory.</p>{% endif %}</section>
+<section class="card"><h2>Device information</h2>{% if info %}<table>{% for k, v in info %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>{% else %}<p>No data yet - refresh the inventory.</p>{% endif %}</section>
+{% endblock %}

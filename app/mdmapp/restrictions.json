@@ -1,0 +1,1485 @@
+{
+"source": "apple/device-management 9e7fdbe 2026-10-26 (MIT, Copyright Apple Inc.)",
+"keys": [
+{
+"key": "allowUntrustedTLSPrompt",
+"value": false,
+"label": "Accepting untrusted TLS certificates",
+"desc": "If false, the system automatically rejects untrusted HTTPS certificates without prompting the user.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "5.0"
+},
+{
+"key": "allowAccountModification",
+"value": false,
+"label": "Account modification",
+"desc": "If false, the system disables modification of accounts, such as Apple Accounts, and internet-based accounts, such as Mail, Contacts, and Calendar.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": "sup",
+"ios_from": "7.0"
+},
+{
+"key": "allowActivityContinuation",
+"value": false,
+"label": "Activity continuation",
+"desc": "If false, the system disables activity continuation. Support for this restriction on unsupervised devices and with Managed Apple Accounts is deprecated. In a future release, this restriction will begin requiring supervision and will apply to personal Apple Accounts only.",
+"mac": "yes",
+"mac_from": "10.15",
+"ios": "yes",
+"ios_from": "8.0"
+},
+{
+"key": "allowAddingGameCenterFriends",
+"value": false,
+"label": "Adding Game Center friends",
+"desc": "If false, the system prohibits adding friends to Game Center. Requires a supervised device in iOS 13 and later.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": "sup",
+"ios_from": "4.2.1"
+},
+{
+"key": "allowFingerprintModification",
+"value": false,
+"label": "Adding or removing Touch ID / Face ID",
+"desc": "If false, the system prevents the user from modifying Touch ID or Face ID.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": "sup",
+"ios_from": "8.3"
+},
+{
+"key": "allowBookstoreErotica",
+"value": false,
+"label": "Adult books in Apple Books",
+"desc": "If false, the system prevents the user from downloading Apple Books media that's tagged as erotica. Support for this restriction on unsupervised devices is deprecated.",
+"mac": "yes",
+"mac_from": "15.0",
+"ios": "yes",
+"ios_from": "6.0"
+},
+{
+"key": "allowAirDrop",
+"value": false,
+"label": "AirDrop",
+"desc": "If false, the system disables AirDrop.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": "sup",
+"ios_from": "7.0"
+},
+{
+"key": "allowAirPlayIncomingRequests",
+"value": false,
+"label": "AirPlay incoming requests",
+"desc": "If false, the system disables incoming AirPlay requests.",
+"mac": "yes",
+"mac_from": "12.3",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowAirPrint",
+"value": false,
+"label": "AirPrint",
+"desc": "If false, the system disables AirPrint.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "allowAirPrintCredentialsStorage",
+"value": false,
+"label": "AirPrint credentials storage",
+"desc": "If false, the system disables Keychain storage of user name and password for AirPrint.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "allowAirPrintiBeaconDiscovery",
+"value": false,
+"label": "AirPrint iBeacon discovery",
+"desc": "If false, the system disables iBeacon discovery of AirPrint printers, which prevents spurious AirPrint Bluetooth beacons from phishing for network traffic.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "allowAppCellularDataModification",
+"value": false,
+"label": "App cellular data modification",
+"desc": "If false, the system disables changing settings for cellular data usage for apps.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "7.0"
+},
+{
+"key": "allowAppClips",
+"value": false,
+"label": "App Clips",
+"desc": "If false, the system prevents a user from adding any App Clips, and removes any existing App Clips on the device.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "14.0"
+},
+{
+"key": "allowAppInstallation",
+"value": false,
+"label": "App installation",
+"desc": "If false, the system disables the App Store and removes its icon from the Home Screen. Users are unable to install or update their apps. This applies to App Store apps, marketplace apps, and locally installed apps (using Configurator, Xcode, and so forth).",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "4.0"
+},
+{
+"key": "allowAppRemoval",
+"value": false,
+"label": "App removal",
+"desc": "If false, the system disables removal of apps from an iOS device. This applies to App Store apps, marketplace apps, and locally installed apps (using Configurator, Xcode, and so forth).",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "4.2.1"
+},
+{
+"key": "allowUIAppInstallation",
+"value": false,
+"label": "App Store app",
+"desc": "If false, the system disables the App Store and removes its icon from the Home Screen. However, users can continue to install or update their apps either locally (via Configurator, Xcode, and so forth), or using alternative marketplace apps.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "9.0"
+},
+{
+"key": "allowBookstore",
+"value": false,
+"label": "Apple Books store",
+"desc": "If false, the system removes the Book Store tab from the Books app.",
+"mac": "yes",
+"mac_from": "15.0",
+"ios": "sup",
+"ios_from": "6.0"
+},
+{
+"key": "allowMusicService",
+"value": false,
+"label": "Apple Music",
+"desc": "If false, the system disables the Music service, and the Music app reverts to classic mode.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": "sup",
+"ios_from": "9.3"
+},
+{
+"key": "allowRadioService",
+"value": false,
+"label": "Apple Music Radio",
+"desc": "If false, the system disables Apple Music Radio.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "9.3"
+},
+{
+"key": "allowApplePersonalizedAdvertising",
+"value": false,
+"label": "Apple personalized advertising",
+"desc": "If false, the system limits Apple personalized advertising.",
+"mac": "yes",
+"mac_from": "12.0",
+"ios": "yes",
+"ios_from": "14.0"
+},
+{
+"key": "allowAppsToBeHidden",
+"value": false,
+"label": "Apps to be hidden",
+"desc": "If false, disables the ability for the user to hide apps. It doesn't affect the user's ability to leave it in the App Library, while removing it from the Home Screen.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.0"
+},
+{
+"key": "allowAppsToBeLocked",
+"value": false,
+"label": "Apps to be locked",
+"desc": "If false, disables the ability for the user to lock apps. Because hiding apps also requires locking them, disallowing locking also disallows hiding.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.0"
+},
+{
+"key": "allowAutoDim",
+"value": false,
+"label": "Auto dim",
+"desc": "If false, disables auto dim on iPads with OLED displays.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "17.4"
+},
+{
+"key": "allowAutomaticAppDownloads",
+"value": false,
+"label": "Automatic app downloads",
+"desc": "If false, the system prevents automatic downloading of apps purchased on other devices. This setting doesn't affect updates to existing apps.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "9.0"
+},
+{
+"key": "allowBluetoothModification",
+"value": false,
+"label": "Bluetooth modification",
+"desc": "If false, the system prevents modification of Bluetooth settings.",
+"mac": "yes",
+"mac_from": "13.0",
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "allowBluetoothSharingModification",
+"value": false,
+"label": "Bluetooth sharing modification",
+"desc": "If false, the system prevents modifying Bluetooth settings in System Settings.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowCallRecording",
+"value": false,
+"label": "Call recording",
+"desc": "If false, disables call recording.",
+"mac": "yes",
+"mac_from": "26.0",
+"ios": "sup",
+"ios_from": "18.1"
+},
+{
+"key": "allowCamera",
+"value": false,
+"label": "Camera",
+"desc": "If false, the system disables the camera and removes its icon from the Home Screen, and users are unable to take photographs. Support for this restriction on unsupervised devices is deprecated.",
+"mac": "yes",
+"mac_from": "10.11",
+"ios": "yes",
+"ios_from": "4.0"
+},
+{
+"key": "allowCellularPlanModification",
+"value": false,
+"label": "Cellular plan modification",
+"desc": "If false, the system prevents users from changing settings related to their cellular plan (available only on select carriers).",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "allowESIMModification",
+"value": false,
+"label": "Changing eSIM settings",
+"desc": "If false, the system disables modifications of eSIMs. This also disables the phone number sharing setup on iPhones, in iOS 27 and later.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "12.1"
+},
+{
+"key": "allowFindMyFriendsModification",
+"value": false,
+"label": "Changing Find My friends settings",
+"desc": "If false, the system disables changes to Find My Friends.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "7.0"
+},
+{
+"key": "allowARDRemoteManagementModification",
+"value": false,
+"label": "Changing Remote Management (ARD) settings",
+"desc": "If false, the system prevents modifying the Remote Management Sharing setting in System Settings.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowContentCaching",
+"value": false,
+"label": "Content caching",
+"desc": "If false, the system disables content caching. This restriction is not supported on the user channel.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowDefaultBrowserModification",
+"value": false,
+"label": "Default browser modification",
+"desc": "If false, disables default browser preference modification. The MDM Settings command to set the default browser preference still works when applying this.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.2"
+},
+{
+"key": "allowDefaultCallingAppModification",
+"value": false,
+"label": "Default calling app modification",
+"desc": "If false, disables default calling app preference modification. The MDM Settings command to set the default calling app preference still works when applying this.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.4"
+},
+{
+"key": "allowDefaultMessagingAppModification",
+"value": false,
+"label": "Default messaging app modification",
+"desc": "If false, disables default messaging app preference modification. The MDM Settings command to set the default messaging app preference still works when applying this.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.4"
+},
+{
+"key": "allowDeviceNameModification",
+"value": false,
+"label": "Device name modification",
+"desc": "If false, the system prevents the user from changing the device name.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": "sup",
+"ios_from": "9.0"
+},
+{
+"key": "allowDiagnosticSubmission",
+"value": false,
+"label": "Diagnostic submission",
+"desc": "If false, the system prevents the device from automatically submitting diagnostic reports to Apple.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": "yes",
+"ios_from": "6.0"
+},
+{
+"key": "allowDiagnosticSubmissionModification",
+"value": false,
+"label": "Diagnostic submission modification",
+"desc": "If false, the system disables changing the diagnostic submission and app analytics settings in the Diagnostics & Usage UI in Settings.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "9.3.2"
+},
+{
+"key": "allowEnablingRestrictions",
+"value": false,
+"label": "Enabling restrictions",
+"desc": "If false, the system disables the Enable Restrictions option in the Restrictions UI in Settings. If false in iOS 12 and later, the system disables the Enable ScreenTime option in the ScreenTime UI in Settings and disables ScreenTime if already enabled.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "8.0"
+},
+{
+"key": "allowEnterpriseBookBackup",
+"value": false,
+"label": "Enterprise book backup",
+"desc": "If false, the system disables backup of Enterprise books.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "8.0"
+},
+{
+"key": "allowEnterpriseBookMetadataSync",
+"value": false,
+"label": "Enterprise book metadata sync",
+"desc": "If false, the system disables sync of Enterprise books, notes, and highlights.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "8.0"
+},
+{
+"key": "allowEraseContentAndSettings",
+"value": false,
+"label": "Erase content and settings",
+"desc": "If false, the system disables the Erase All Content and Settings option in the Reset UI.",
+"mac": "yes",
+"mac_from": "12.0",
+"ios": "sup",
+"ios_from": "8.0"
+},
+{
+"key": "allowExplicitContent",
+"value": false,
+"label": "Explicit content",
+"desc": "If false, the system hides explicit music or video content purchased from the iTunes Store. The system marks explicit content as such by content providers, such as record labels, when sold through the iTunes Store. Explicit content in the News and Podcast apps is also hidden.",
+"mac": "yes",
+"mac_from": "15.0",
+"ios": "sup",
+"ios_from": "4.0"
+},
+{
+"key": "allowVideoConferencing",
+"value": false,
+"label": "FaceTime",
+"desc": "If false, the system hides the FaceTime app. Requires a supervised device in iOS 13 and later.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "4.0"
+},
+{
+"key": "allowFileSharingModification",
+"value": false,
+"label": "File sharing modification",
+"desc": "If false, the system prevents modifying File Sharing setting in System Settings.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowFilesNetworkDriveAccess",
+"value": false,
+"label": "Files network drive access",
+"desc": "If false, the system prevents connecting to network drives in the Files app.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "13.1"
+},
+{
+"key": "allowFilesUSBDriveAccess",
+"value": false,
+"label": "Files USB drive access",
+"desc": "If false, the system prevents connecting to any connected USB devices in the Files app.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "13.0"
+},
+{
+"key": "allowFindMyDevice",
+"value": false,
+"label": "Find My (device)",
+"desc": "If false, the system disables Find My Device in the Find My app.",
+"mac": "yes",
+"mac_from": "10.15",
+"ios": "sup",
+"ios_from": "13.0"
+},
+{
+"key": "allowFindMyFriends",
+"value": false,
+"label": "Find My (friends)",
+"desc": "If false, the system disables Find My Friends in the Find My app.",
+"mac": "yes",
+"mac_from": "10.15",
+"ios": "sup",
+"ios_from": "13.0"
+},
+{
+"key": "allowiTunesFileSharing",
+"value": false,
+"label": "Finder/iTunes file sharing",
+"desc": "If false, the system disables iTunes file sharing services.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowGameCenter",
+"value": false,
+"label": "Game Center",
+"desc": "If false, the system disables Game Center, and the system removes its icon from the Home Screen.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": "sup",
+"ios_from": "6.0"
+},
+{
+"key": "allowGlobalBackgroundFetchWhenRoaming",
+"value": false,
+"label": "Global background fetch when roaming",
+"desc": "If false, the system disables global background fetch activity when an iOS phone is roaming. Support for this restriction on unsupervised devices is deprecated.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "4.0"
+},
+{
+"key": "allowCloudBackup",
+"value": false,
+"label": "iCloud backup",
+"desc": "If false, the system disables backing up the device to iCloud. Support for this restriction on unsupervised devices is deprecated.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "5.0"
+},
+{
+"key": "allowCloudCalendar",
+"value": false,
+"label": "iCloud Calendar",
+"desc": "If false, the system disables iCloud Calendar services.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowCloudAddressBook",
+"value": false,
+"label": "iCloud Contacts",
+"desc": "If false, the system disables iCloud Contacts services.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowCloudDesktopAndDocuments",
+"value": false,
+"label": "iCloud Desktop & Documents",
+"desc": "If false, the system disables iCloud Desktop and Document services.",
+"mac": "yes",
+"mac_from": "10.12.4",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowCloudDocumentSync",
+"value": false,
+"label": "iCloud Drive",
+"desc": "If false, the system disables document and key-value syncing to iCloud. Requires a supervised device in iOS 13 and later, and Shared iPad doesn't support it. Support for this restriction on unsupervised devices and with Managed Apple Accounts is deprecated.",
+"mac": "yes",
+"mac_from": "10.11",
+"ios": "sup",
+"ios_from": "5.0"
+},
+{
+"key": "allowCloudFreeform",
+"value": false,
+"label": "iCloud Freeform",
+"desc": "If false, the system disallows iCloud Freeform services.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowCloudKeychainSync",
+"value": false,
+"label": "iCloud Keychain",
+"desc": "If false, the system disables iCloud Keychain synchronization. Support for this restriction on unsupervised devices and with Managed Apple Accounts is deprecated.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowCloudMail",
+"value": false,
+"label": "iCloud Mail",
+"desc": "If false, the system disables iCloud Mail services.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowCloudNotes",
+"value": false,
+"label": "iCloud Notes",
+"desc": "If false, the system disables iCloud Notes services.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowCloudPhotoLibrary",
+"value": false,
+"label": "iCloud Photos",
+"desc": "If false, the system disables iCloud Photo Library. The system removes any photos from local storage that aren't fully downloaded from iCloud Photo Library to the device. Support for this restriction on unsupervised devices and with Managed Apple Accounts is deprecated.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": "yes",
+"ios_from": "9.0"
+},
+{
+"key": "allowCloudPrivateRelay",
+"value": false,
+"label": "iCloud Private Relay",
+"desc": "If false, the system disables iCloud Private Relay. Support for this restriction on unsupervised devices and with Managed Apple Accounts is deprecated.",
+"mac": "yes",
+"mac_from": "12.0",
+"ios": "sup",
+"ios_from": "15.0"
+},
+{
+"key": "allowCloudReminders",
+"value": false,
+"label": "iCloud Reminders",
+"desc": "If false, the system disables iCloud Reminder services.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowCloudBookmarks",
+"value": false,
+"label": "iCloud Safari bookmarks",
+"desc": "If false, the system disables iCloud Bookmark sync.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowChat",
+"value": false,
+"label": "iMessage",
+"desc": "If false, the system disables the use of iMessage with supervised devices. If the device supports text messaging, the user can still send and receive text messages.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "5.0"
+},
+{
+"key": "allowInAppPurchases",
+"value": false,
+"label": "In app purchases",
+"desc": "If false, the system prohibits in-app purchasing. Support for this restriction on unsupervised devices is deprecated.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "4.0"
+},
+{
+"key": "allowUIConfigurationProfileInstallation",
+"value": false,
+"label": "Installing profiles by hand",
+"desc": "If false, the system prohibits the user from installing configuration profiles and certificates interactively.",
+"mac": "yes",
+"mac_from": "13.0",
+"ios": "sup",
+"ios_from": "6.0"
+},
+{
+"key": "allowInternetSharingModification",
+"value": false,
+"label": "Internet sharing modification",
+"desc": "If false, the system prevents modifying the Internet Sharing setting in System Settings.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowiPhoneMirroring",
+"value": false,
+"label": "iPhone Mirroring",
+"desc": "If false, prohibits the use of iPhone Mirroring. In macOS, this prevents the Mac from mirroring any iPhone. In iOS, this prevents the iPhone from mirroring to any Mac.",
+"mac": "yes",
+"mac_from": "15.0",
+"ios": "sup",
+"ios_from": "18.0"
+},
+{
+"key": "allowiPhoneWidgetsOnMac",
+"value": false,
+"label": "iPhone widgets on the Mac",
+"desc": "If false, the system disallows iPhone widgets on a Mac that signs in with the same Apple Account for iCloud.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "17.0"
+},
+{
+"key": "allowiTunes",
+"value": false,
+"label": "iTunes Store",
+"desc": "If false, the system disables the iTunes Music Store and removes its icon from the Home Screen. Users can't preview, purchase, or download content. Requires a supervised device in iOS 13 and later.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "4.0"
+},
+{
+"key": "allowLiveVoicemail",
+"value": false,
+"label": "Live voicemail",
+"desc": "If false, the system disables live voicemail on the device.",
+"mac": "yes",
+"mac_from": "26.0",
+"ios": "sup",
+"ios_from": "17.2"
+},
+{
+"key": "allowLocalUserCreation",
+"value": false,
+"label": "Local user creation",
+"desc": "If false, the system prevents creating users in System Settings.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowLockScreenControlCenter",
+"value": false,
+"label": "Lock screen control center",
+"desc": "If false, the system prevents Control Center from appearing on the Lock Screen.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowLockScreenNotificationsView",
+"value": false,
+"label": "Lock screen notifications view",
+"desc": "If false, the system disables the Notifications history view on the Lock Screen, so users can't view past notifications. However, they can still see notifications when they arrive.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowLockScreenTodayView",
+"value": false,
+"label": "Lock screen today view",
+"desc": "If false, the system disables the Today view in Notification Center on the Lock Screen.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowMailPrivacyProtection",
+"value": false,
+"label": "Mail Privacy protection",
+"desc": "If false, the system disables Mail Privacy Protection on the device.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "15.2"
+},
+{
+"key": "allowManagedAppsCloudSync",
+"value": false,
+"label": "Managed apps cloud sync",
+"desc": "If false, the system prevents managed apps from using iCloud sync.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "8.0"
+},
+{
+"key": "allowMarketplaceAppInstallation",
+"value": false,
+"label": "Marketplace app installation",
+"desc": "If false, the system prevents installation of alternative marketplace apps from the web and prevents any installed alternative marketplace apps from installing apps.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "17.4"
+},
+{
+"key": "allowMediaSharingModification",
+"value": false,
+"label": "Media sharing modification",
+"desc": "If false, prevents modification of Media Sharing settings.",
+"mac": "yes",
+"mac_from": "15.1",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowMultiplayerGaming",
+"value": false,
+"label": "Multiplayer gaming",
+"desc": "If false, the system prohibits multiplayer gaming.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": "sup",
+"ios_from": "4.1"
+},
+{
+"key": "allowNews",
+"value": false,
+"label": "News",
+"desc": "If false, the system disables News.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "9.0"
+},
+{
+"key": "allowNFC",
+"value": false,
+"label": "NFC",
+"desc": "If false, the system disables NFC.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "14.2"
+},
+{
+"key": "allowNotificationsModification",
+"value": false,
+"label": "Notifications modification",
+"desc": "If false, the system disables modification of notification settings.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "9.3"
+},
+{
+"key": "allowOpenFromManagedToUnmanaged",
+"value": false,
+"label": "Open from managed to unmanaged",
+"desc": "If false, documents in managed apps and accounts open only in other managed apps and accounts.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowOpenFromUnmanagedToManaged",
+"value": false,
+"label": "Open from unmanaged to managed",
+"desc": "If false, documents in unmanaged apps and accounts open only in other unmanaged apps and accounts.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowOTAPKIUpdates",
+"value": false,
+"label": "Over-the-air certificate trust updates",
+"desc": "If false, the system disables over-the-air PKI updates. Setting this restriction to false doesn't disable CRL and OCSP checks.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowPairedWatch",
+"value": false,
+"label": "Paired watch",
+"desc": "If false, the system disables pairing with an Apple Watch, and the system unpairs any currently paired Apple Watch and erases its content.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "9.0"
+},
+{
+"key": "allowHostPairing",
+"value": false,
+"label": "Pairing with computers (trust this computer)",
+"desc": "If false, the system disables host pairing with the exception of the supervision host. If there's no configured supervision host certificate, the system disables all pairing. Host pairing lets the administrator control whether an iOS device can pair with a host Mac or PC.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "7.0"
+},
+{
+"key": "allowPasscodeModification",
+"value": false,
+"label": "Passcode modification",
+"desc": "If false, the system prevents adding, changing, or removing the passcode. The system ignores this restriction on Shared iPad.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": "sup",
+"ios_from": "9.0"
+},
+{
+"key": "allowPasswordAutoFill",
+"value": false,
+"label": "Password AutoFill",
+"desc": "If false, the system disables:",
+"mac": "yes",
+"mac_from": "10.14",
+"ios": "sup",
+"ios_from": "12.0"
+},
+{
+"key": "allowPasswordSharing",
+"value": false,
+"label": "Password sharing",
+"desc": "If false, the system disables sharing passwords with the AirDrop passwords feature, or with the Passwords app.",
+"mac": "yes",
+"mac_from": "10.14",
+"ios": "sup",
+"ios_from": "12.0"
+},
+{
+"key": "allowPersonalHotspotModification",
+"value": false,
+"label": "Personal hotspot modification",
+"desc": "If false, the system disables modifications of the personal hotspot setting.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "12.2"
+},
+{
+"key": "allowPodcasts",
+"value": false,
+"label": "Podcasts",
+"desc": "If false, the system disables podcasts.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "8.0"
+},
+{
+"key": "allowPrinterSharingModification",
+"value": false,
+"label": "Printer sharing modification",
+"desc": "If false, the system prevents modifying Printer Sharing settings in System Settings.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowProximitySetupToNewDevice",
+"value": false,
+"label": "Proximity setup to new device",
+"desc": "If false, disables the prompt to set up new devices that are nearby. Starting with iOS 26.3, this also prevents exporting iOS data to set up new Android devices.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "allowRCSMessaging",
+"value": false,
+"label": "RCS messaging",
+"desc": "If false, prevents the use of RCS messaging.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.1"
+},
+{
+"key": "allowRemoteAppleEventsModification",
+"value": false,
+"label": "Remote apple events modification",
+"desc": "If false, the system prevents modifying Remote Apple Events Sharing settings in System Settings.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowVideoConferencingRemoteControl",
+"value": false,
+"label": "Remote control in FaceTime",
+"desc": "If false, disables the ability for a remote FaceTime session to request control of the device.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.4"
+},
+{
+"key": "allowPasswordProximityRequests",
+"value": false,
+"label": "Requesting passwords from nearby devices",
+"desc": "If false, the system disables requesting passwords from nearby devices.",
+"mac": "yes",
+"mac_from": "10.14",
+"ios": "sup",
+"ios_from": "12.0"
+},
+{
+"key": "allowRosettaUsageAwareness",
+"value": false,
+"label": "Rosetta usage notifications",
+"desc": "If false, disables Rosetta usage awareness. When Rosetta usage awareness is active, the device displays a pop-up dialog to the user when launching an app that uses Rosetta. The pop-up dialog indicates that Rosetta will be removed in a future version of the operating system so that the user can contact the app vendor regarding a replacement for the current app.",
+"mac": "yes",
+"mac_from": "26.4",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowSafari",
+"value": false,
+"label": "Safari",
+"desc": "If false, the system disables the Safari web browser app, and the system removes its icon from the Home Screen. This setting also prevents users from opening web clips. Requires a supervised device in iOS 13 and later.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "4.0"
+},
+{
+"key": "allowSafariHistoryClearing",
+"value": false,
+"label": "Safari history clearing",
+"desc": "If false, the system disables the ability to clear browsing history in Safari.",
+"mac": "yes",
+"mac_from": "26.0",
+"ios": "sup",
+"ios_from": "26.0"
+},
+{
+"key": "allowSafariPrivateBrowsing",
+"value": false,
+"label": "Safari private browsing",
+"desc": "If false, the system disables the ability to use private browsing in Safari.",
+"mac": "yes",
+"mac_from": "26.0",
+"ios": "sup",
+"ios_from": "26.0"
+},
+{
+"key": "safariAllowAutoFill",
+"value": false,
+"label": "Safari: AutoFill",
+"desc": "If false, the system disables Safari AutoFill for passwords, contact info, and credit cards, and also prevents using the Keychain for AutoFill. Requires a supervised device in iOS 13 and later.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": "sup",
+"ios_from": "4.0"
+},
+{
+"key": "safariAllowJavaScript",
+"value": false,
+"label": "Safari: JavaScript",
+"desc": "If false, Safari doesn't execute JavaScript. This restriction will require supervision in a future release.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "4.0"
+},
+{
+"key": "safariAllowPopups",
+"value": false,
+"label": "Safari: pop-ups",
+"desc": "If false, Safari doesn't allow pop-up windows. Support for this restriction on unsupervised devices is deprecated.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "4.0"
+},
+{
+"key": "allowSatelliteConnection",
+"value": false,
+"label": "Satellite connection",
+"desc": "If false, the system prohibits the connection to and use of satellite services.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.2"
+},
+{
+"key": "allowRemoteScreenObservation",
+"value": false,
+"label": "Screen observation (Classroom / Screen Sharing)",
+"desc": "If false, the system disables remote screen observation by the Classroom app. Nest this key beneath allowScreenShot as a subrestriction. If allowScreenShot is false, the Classroom app doesn't observe remote screens. Requires a supervised device until iOS 13 and macOS 10.15. Allowed for user enrollments in macOS 12 and later.",
+"mac": "yes",
+"mac_from": "10.14.4",
+"ios": "yes",
+"ios_from": "9.3"
+},
+{
+"key": "allowScreenShot",
+"value": false,
+"label": "Screenshots and screen recording",
+"desc": "If false, the system disables saving a screenshot of the display and capturing a screen recording. It also disables the Classroom app from observing remote screens.",
+"mac": "yes",
+"mac_from": "10.14.4",
+"ios": "yes",
+"ios_from": "3.1"
+},
+{
+"key": "allowSharedStream",
+"value": false,
+"label": "Shared stream",
+"desc": "If false, the system disables Shared Photo Stream. Support for this restriction on unsupervised devices is deprecated.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "6.0"
+},
+{
+"key": "allowSpotlightInternetResults",
+"value": false,
+"label": "Spotlight internet results",
+"desc": "If false, the system disables Spotlight Internet search results in Siri Suggestions. Support for this restriction on unsupervised devices is deprecated.",
+"mac": "yes",
+"mac_from": "10.11",
+"ios": "yes",
+"ios_from": "8.0"
+},
+{
+"key": "allowStartupDiskModification",
+"value": false,
+"label": "Startup disk modification",
+"desc": "If false, the system prevents modification of Startup Disk settings in System Settings.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowSystemAppRemoval",
+"value": false,
+"label": "System app removal",
+"desc": "If false, the system disables the removal of system apps from the device.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "allowTimeMachineBackup",
+"value": false,
+"label": "Time Machine backups",
+"desc": "If false, the system prevents modification of Time Machine settings in System Settings. This restriction isn't supported on the user channel.",
+"mac": "yes",
+"mac_from": "14.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowFingerprintForUnlock",
+"value": false,
+"label": "Touch ID / Face ID to unlock",
+"desc": "If false, the system prevents Touch ID, Face ID, or Optic ID from unlocking a device. Support for this restriction on unsupervised devices is deprecated.",
+"mac": "yes",
+"mac_from": "10.12.4",
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowESIMOutgoingTransfers",
+"value": false,
+"label": "Transferring the eSIM to another device",
+"desc": "If false, prevents the transfer of an eSIM from the device on which the restriction is installed to a different device.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "18.0"
+},
+{
+"key": "allowEnterpriseAppTrust",
+"value": false,
+"label": "Trusting enterprise (in-house) apps",
+"desc": "If false, the system removes the Trust Enterprise Developer button in Settings > General > VPN & Device Management, which prevents provisioning apps by universal provisioning profiles. This restriction applies to free developer accounts and enterprise app developers that aren't implicitly trusted by apps that install through MDM. This restriction doesn't revoke previously granted trust.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "9.0"
+},
+{
+"key": "allowUniversalControl",
+"value": false,
+"label": "Universal Control",
+"desc": "If false, the system disables Universal Control.",
+"mac": "yes",
+"mac_from": "13.0",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowAutoUnlock",
+"value": false,
+"label": "Unlock with Apple Watch",
+"desc": "If false, the system disallows auto unlock. Support for this restriction on unsupervised devices is deprecated.",
+"mac": "yes",
+"mac_from": "10.12",
+"ios": "yes",
+"ios_from": "14.5"
+},
+{
+"key": "allowUSBRestrictedMode",
+"value": false,
+"label": "USB restricted mode",
+"desc": "If false, the system allows iOS devices to always connect to USB accessories while locked. In macOS, allows new USB and Thunderbolt accessories, and SD cards to connect without authorization. If the system has Lockdown mode enabled, it ignores this value. This restriction isn't supported on the user channel.",
+"mac": "yes",
+"mac_from": "13.0",
+"ios": "sup",
+"ios_from": "11.4.1"
+},
+{
+"key": "allowVPNCreation",
+"value": false,
+"label": "VPN creation",
+"desc": "If false, the system allows only managed apps to create VPN configurations. Prior to iOS 18, the system also allows unmanaged apps to create VPN configurations.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "allowPassbookWhileLocked",
+"value": false,
+"label": "Wallet on the lock screen",
+"desc": "If false, the system hides Passbook notifications from the Lock Screen.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "6.0"
+},
+{
+"key": "allowWallpaperModification",
+"value": false,
+"label": "Wallpaper modification",
+"desc": "If false, the system prevents changing the wallpaper.",
+"mac": "yes",
+"mac_from": "10.13",
+"ios": "sup",
+"ios_from": "9.0"
+},
+{
+"key": "allowWebDistributionAppInstallation",
+"value": false,
+"label": "Web distribution app installation",
+"desc": "If false, the device prevents installation of apps directly from the web.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "17.5"
+},
+{
+"key": "forceAirDropUnmanaged",
+"value": true,
+"label": "AirDrop unmanaged",
+"desc": "If true, the system considers AirDrop to be an unmanaged drop target.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "9.0"
+},
+{
+"key": "forceAirPlayOutgoingRequestsPairingPassword",
+"value": true,
+"label": "AirPlay: ask for the pairing password",
+"desc": "If true, the system forces all devices receiving AirPlay requests from this device to use a pairing password.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "7.1"
+},
+{
+"key": "forceAirPrintTrustedTLSRequirement",
+"value": true,
+"label": "AirPrint: trusted TLS certificates only",
+"desc": "If true, the system requires trusted certificates for TLS printing communication.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "forceAuthenticationBeforeAutoFill",
+"value": true,
+"label": "Authentication before AutoFill",
+"desc": "If true, the user needs to authenticate before the system can autofill passwords or credit card information in Safari and apps. If this restriction isn't enforced, the user can toggle this feature in Settings. Only supported on devices with Face ID or Touch ID.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "forceAutomaticDateAndTime",
+"value": true,
+"label": "Automatic date and time",
+"desc": "If true, the system enables the Set Automatically feature in Date & Time and the user can't disable it. The system updates the device's time zone only when the device can determine its location using a cellular connection or Wi-Fi with location services enabled.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "12.0"
+},
+{
+"key": "forceClassroomAutomaticallyJoinClasses",
+"value": true,
+"label": "Classroom automatically join classes",
+"desc": "If true, the system automatically gives permission to the teacher's requests without prompting the student.",
+"mac": "sup",
+"mac_from": "10.14.4",
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "forceClassroomRequestPermissionToLeaveClasses",
+"value": true,
+"label": "Classroom request permission to leave classes",
+"desc": "If true, a student enrolled in an unmanaged course through Classroom needs to request permission from the teacher to leave the course.",
+"mac": "sup",
+"mac_from": "10.14.4",
+"ios": "sup",
+"ios_from": "11.3"
+},
+{
+"key": "forceClassroomUnpromptedAppAndDeviceLock",
+"value": true,
+"label": "Classroom unprompted app and device lock",
+"desc": "If true, the system allows the teacher to lock apps or the device without prompting the student.",
+"mac": "sup",
+"mac_from": "10.14.4",
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "forceClassroomUnpromptedScreenObservation",
+"value": true,
+"label": "Classroom unprompted screen observation",
+"desc": "If true and ScreenObservationPermissionModificationAllowed is also true in the Education payload, a student enrolled in a managed course through the Classroom app automatically gives permission to that course teacher's requests to observe the student's screen without prompting the student.",
+"mac": "sup",
+"mac_from": "10.14.4",
+"ios": "sup",
+"ios_from": "11.0"
+},
+{
+"key": "requireManagedPasteboard",
+"value": true,
+"label": "Copy & paste follows managed-app rules",
+"desc": "If true, the allowOpenFromManagedToUnmanaged and allowOpenFromUnmanagedToManaged restrictions also limit copy-and-paste functionality.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "15.0"
+},
+{
+"key": "forceEncryptedBackup",
+"value": true,
+"label": "Encrypted backup",
+"desc": "If true, the system encrypts all backups.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "4.0"
+},
+{
+"key": "forcePreserveESIMOnErase",
+"value": true,
+"label": "Keep the eSIM when erasing",
+"desc": "If true, the system preserves eSIM when it erases the device due to too many failed password attempts or the Erase All Content and Settings option in Settings > General > Reset.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "17.2"
+},
+{
+"key": "forceLimitAdTracking",
+"value": true,
+"label": "Limit ad tracking",
+"desc": "If true, the system limits ad tracking. Additionally, it disables app tracking and the Allow Apps to Request to Track setting.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "7.0"
+},
+{
+"key": "allowManagedToWriteUnmanagedContacts",
+"value": true,
+"label": "Managed to write unmanaged contacts",
+"desc": "If true, the system allows managed apps to write contacts to unmanaged accounts. If allowOpenFromManagedToUnmanaged is true, this restriction has no effect.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "12.0"
+},
+{
+"key": "safariForceFraudWarning",
+"value": true,
+"label": "Safari: fraudulent website warning",
+"desc": "If true, the system enables Safari fraud warning.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "4.0"
+},
+{
+"key": "forceBypassScreenCaptureAlert",
+"value": true,
+"label": "Skip the screen-capture warning",
+"desc": "If true, then the system bypasses the presentation of a screen capture alert.",
+"mac": "yes",
+"mac_from": "15.1",
+"ios": null,
+"ios_from": null
+},
+{
+"key": "allowUnmanagedToReadManagedContacts",
+"value": true,
+"label": "Unmanaged to read managed contacts",
+"desc": "If true, the system allows unmanaged apps to read from managed contacts accounts. If allowOpenFromManagedToUnmanaged is true, this restriction has no effect.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "12.0"
+},
+{
+"key": "allowUnpairedExternalBootToRecovery",
+"value": true,
+"label": "Unpaired devices may boot this one to recovery",
+"desc": "If true, the system allows unpaired devices to boot devices into recovery.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "14.5"
+},
+{
+"key": "forceWatchWristDetection",
+"value": true,
+"label": "Watch wrist detection",
+"desc": "If true, the system forces a paired Apple Watch to use Wrist Detection.",
+"mac": null,
+"mac_from": null,
+"ios": "yes",
+"ios_from": "8.2"
+},
+{
+"key": "forceWiFiToAllowedNetworksOnly",
+"value": true,
+"label": "Wi-Fi only to networks from profiles",
+"desc": "If true, the system limits the device to only join Wi-Fi networks set up through a configuration profile.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "14.5"
+},
+{
+"key": "forceWiFiPowerOn",
+"value": true,
+"label": "Wi-Fi power on",
+"desc": "If true, the system prevents turning off Wi-Fi in Settings or Control Center, even by entering or leaving Airplane Mode. It doesn't prevent selecting which Wi-Fi network to use. and later.",
+"mac": null,
+"mac_from": null,
+"ios": "sup",
+"ios_from": "13.0"
+}
+]
+}

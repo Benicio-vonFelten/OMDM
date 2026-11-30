@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}
+<section class="card"><h1>Deploy {{ profs|length }} profile(s)</h1>
+<ul>{% for p in profs %}<li><b>{{ p.name }}</b> <span class="note">({{ pnames[p.platform] }})</span></li>{% endfor %}</ul>
+<form method="post" action="/admin/profiles/deploy"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+{% for p in profs %}<input type="hidden" name="pid" value="{{ p.id }}">{% endfor %}
+<label class="inline-label"><input type="checkbox" name="all" value="1"> All devices</label>
+<table class="list"><tr><th></th><th>Device</th><th>Type</th><th>Status</th><th>Last reported</th></tr>
+{% for d in devices %}<tr><td><input type="checkbox" name="udid" value="{{ d.udid }}"></td><td>{{ d.name or d.udid }}</td>
+<td>{{ {'ios': 'iOS', 'windows': 'Windows'}.get(d.platform, 'macOS') }}</td><td><span class="st {{ d.status }}">{{ d.status }}</span></td>
+<td>{% set ds = devstate(d) %}<span class="dot {{ ds[0] }}"></span>{{ ds[1] }}</td></tr>{% endfor %}</table>
+<p class="note">Devices that don't match a profile's platform, or are not approved yet, are skipped.</p>
+<div class="row"><button class="ok">Deploy now</button><a class="button grey" href="/admin/profiles">Cancel</a></div></form></section>
+{% endblock %}

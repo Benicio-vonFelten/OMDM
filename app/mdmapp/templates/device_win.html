@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ sess.csrf }}">{% endmacro %}
+{% macro confirm(label) %}
+<label>Type the device name <code>{{ d.name or d.serial or d.udid }}</code><input name="confirm" required autocomplete="off"></label>
+<label>2FA code<input name="code" inputmode="numeric" required autocomplete="off"></label>
+<button class="danger">{{ label }}</button>{% endmacro %}
+{% block body %}
+{% set info = d.info|jl or {} %}{% set g = d.geo|jl or {} %}{% set ds = devstate(d) %}
+<section class="card wincard">
+<h1>{{ d|dname }} <span class="st {{ d.status }}">{{ d.status }}</span> <span class="pill win">Windows</span>
+{% if win and win.locked %}<span class="pill bad">locked</span>{% endif %}</h1>
+{% if d.label and d.name %}<p class="sub">Device name: {{ d.name }}</p>{% endif %}
+{% set comp = compliant(d) %}{% if comp is not none %}<p>{% if comp %}<a href="/admin/compliance" class="pill bad">not compliant</a> <span class="note">{{ comp|join(', ') }}</span>{% else %}<a href="/admin/compliance" class="pill good">compliant</a>{% endif %}</p>{% endif %}
+<details class="labeledit"><summary class="note">Set label</summary>
+<form method="post" action="/admin/label/{{ d.udid }}" class="row">{{ csrf() }}<input name="label" value="{{ d.label or '' }}" maxlength="60" placeholder="e.g. office-pc" aria-label="Label"><button>Save</button></form></details>
+{% if error %}<p class="flash err">{{ error }}</p>{% endif %}
+<div class="facts">
+<div><span class="lbl">Windows</span><b>{{ info.edition or info.edition_id or '-' }}</b><span class="note">{{ d.os_version or '' }}</span></div>
+<div><span class="lbl">Device</span><b>{{ d.model or '-' }}</b><span class="note">{{ win_arch.get(info.arch, info.arch or '') }}</span></div>
+<div><span class="lbl">Serial number</span><b>{{ d.serial or '-' }}</b></div>
+<div><span class="lbl">Last reported</span><b><span class="dot {{ ds[0] }}"></span>{{ ds[1] }}</b><span class="note">last check-in {{ d.last_seen|ago }}</span></div>
+<div><span class="lbl">Public IP</span><b>{{ d.public_ip or '-' }}</b>{% if g.city or g.country %}<span class="note">{{ g.city }}{% if g.city %}, {% endif %}{{ g.country }}</span>{% endif %}</div>
+<div><span class="lbl">Memory / disk</span><b>{{ ((info.ram_mb|int) / 1024)|round(1) if info.ram_mb else '-' }} GB</b><span class="note">{{ ((info.storage_mb|int) / 1024)|round(0)|int if info.storage_mb else '-' }} GB disk</span></div>
+</div>
+<div class="row">
+{% if d.status == 'approved' %}
+<form method="post" action="/admin/devices/{{ d.udid }}/refresh">{{ csrf() }}<button>Refresh inventory</button></form>
+<form method="post" action="/admin/devices/{{ d.udid }}/restart">{{ csrf() }}<button>Restart</button></form>
+{% if win and win.locked %}<form method="post" action="/admin/devices/{{ d.udid }}/unlock">{{ csrf() }}<button class="ok">Unlock</button></form>
+{% else %}<a class="button" href="#lock">Lock</a>{% endif %}
+{% endif %}
+{% if d.status == 'pending' %}<form method="post" action="/admin/devices/{{ d.udid }}/approve">{{ csrf() }}<button class="ok">Approve this PC</button></form>{% endif %}
+</div>
+<p class="note">Windows PCs check in every few minutes - commands run at the next check-in.</p>
+{% set wprofs = libprofs|selectattr('platform', 'equalto', 'windows')|list %}
+{% if d.status == 'approved' %}<form method="post" action="/admin/devices/{{ d.udid }}/libprofile" class="row">{{ csrf() }}
+{% if wprofs %}<select name="lib_profile" aria-label="Windows policy profile">{% for p in wprofs %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select><button>Apply Windows policies</button>
+{% else %}<span class="note">No Windows policy profiles yet - <a href="/admin/profiles/new?type=winpolicy">create one</a>.</span>{% endif %}</form>{% endif %}
+</section>
+{% if d.status == 'approved' %}
+<div class="modal" id="lock"><div class="box"><h2>Lock {{ d|dname }}</h2>
+<form method="post" action="/admin/devices/{{ d.udid }}/lock">{{ csrf() }}
+<p>Blocks sign-in on this PC and restarts it, so everyone is signed out. Files stay untouched; unsaved work is lost.
+The PC keeps checking in from the sign-in screen - <b>Unlock</b> allows sign-in again within a few minutes.</p>
+<label class="inline-label"><input type="checkbox" name="ack" value="1" required> Yes, lock and restart this PC</label>
+<div class="row"><button class="danger">Lock</button><a class="button grey" href="#">Cancel</a></div></form></div></div>
+{% endif %}
+
+<section class="card"><h2>Windows policies on this PC</h2>
+{% if winprofs %}<table class="list"><tr><th>Profile</th><th>Settings</th><th>Status</th><th></th></tr>
+{% for w in winprofs %}<tr><td><b>{{ w.p.name }}</b>{% if w.p.description %}<br><span class="note">{{ w.p.description }}</span>{% endif %}</td>
+<td><details><summary class="note">{{ w['items']|length }} setting(s)</summary><ul class="note">{% for it in w['items'] %}<li>{{ it.title }} = <code>{{ it.value }}</code></li>{% endfor %}</ul></details></td>
+<td>{% if w.action == 'remove' %}<span class="note">removing…</span>{% elif w.status == 'Acknowledged' %}<span class="good">applied</span>{% elif w.status == 'Error' %}<span class="bad">partly applied</span><br><span class="note">{{ w.error }}</span>{% else %}<span class="note">waiting for the PC</span>{% endif %}</td>
+<td>{% if w.action != 'remove' and d.status == 'approved' %}<form method="post" action="/admin/devices/{{ d.udid }}/libprofile-remove" class="inline">{{ csrf() }}<input type="hidden" name="lib_profile" value="{{ w.p.id }}"><button class="small danger">Remove</button></form>{% endif %}</td></tr>{% endfor %}</table>
+<p class="note">Remove deletes these settings on the PC - Windows goes back to its default for them.</p>
+{% else %}<p class="note">No Windows policy profiles on this PC.</p>{% endif %}</section>
+
+{% macro yn(v) %}{% if v in (none, '') %}<span class="note">-</span>{% elif v|string|lower in ('1', 'true') %}<span class="good">yes</span>{% else %}<span class="bad">no</span>{% endif %}{% endmacro %}
+{% macro row(label, v) %}<tr><td>{{ label }}</td><td>{{ v if v not in (none, '') else '-' }}</td></tr>{% endmacro %}
+<div class="grid2">
+<section class="card"><h2>Security</h2><table>
+{% set bl = win_bitlocker(info.bitlocker) %}
+<tr><td>BitLocker (encryption)</td><td>{% if bl is none %}-{% elif bl %}<span class="good">on</span>{% else %}<span class="bad">off</span>{% endif %}</td></tr>
+{{ row("Firewall", win_status.get(info.firewall, info.firewall)) }}
+{{ row("Antivirus (Defender or other)", win_status.get(info.antivirus, info.antivirus)) }}
+{{ row("Antivirus definitions", {'1': 'up to date', '0': 'out of date', '2': 'not applicable'}.get(info.av_signatures, info.av_signatures)) }}
+{{ row("Antispyware", {'0': 'good', '1': 'not monitored by Windows Security', '2': 'poor - at risk', '3': 'snoozed'}.get(info.antispyware, info.antispyware)) }}
+<tr><td>Secure Boot</td><td>{{ {'0': 'not supported', '1': 'on', '2': 'off'}.get(info.secure_boot, info.secure_boot or '-') }}</td></tr>
+{{ row("TPM", ((info.tpm_maker or '') ~ ' ' ~ (info.tpm_version or ''))|trim) }}
+{{ row("User Account Control (status code)", info.uac) }}
+{{ row("Virtualization-based security", {'0': 'running', '1': 'restart required', '2': '64-bit needed', '3': 'not licensed', '4': 'not configured', '5': 'hardware not suitable', '42': 'other'}.get(info.vbs, info.vbs)) }}
+</table></section>
+<section class="card"><h2>Microsoft Defender</h2><table>
+<tr><td>Defender on</td><td>{{ yn(info.defender_on) }}</td></tr>
+<tr><td>Real-time protection</td><td>{{ yn(info.defender_realtime) }}</td></tr>
+<tr><td>Tamper protection</td><td>{{ yn(info.defender_tamper) }}</td></tr>
+<tr><td>Definitions out of date</td><td>{% if info.defender_sig_old|string|lower in ('1', 'true') %}<span class="bad">yes</span>{% elif info.defender_sig_old %}<span class="good">no</span>{% else %}-{% endif %}</td></tr>
+{{ row("Definitions version", info.defender_sig) }}
+{{ row("Last quick scan", info.defender_quickscan) }}
+<tr><td>Restart needed (Defender)</td><td>{% if info.defender_reboot|string|lower in ('1', 'true') %}<span class="bad">yes</span>{% elif info.defender_reboot %}no{% else %}-{% endif %}</td></tr>
+</table></section>
+<section class="card"><h2>Hardware</h2><table>
+{{ row("Manufacturer / model", d.model) }}
+{{ row("Serial number", d.serial) }}
+{{ row("Processor", win_arch.get(info.arch, info.arch)) }}
+{{ row("Memory", (((info.ram_mb|int) / 1024)|round(1) ~ ' GB') if info.ram_mb else none) }}
+{{ row("Disk", ((((info.free_storage_mb|int) / 1024)|round(0)|int ~ ' GB free of ') if info.free_storage_mb else '') ~ ((((info.storage_mb|int) / 1024)|round(0)|int ~ ' GB') if info.storage_mb else '')) }}
+{{ row("Screen", info.resolution) }}
+{{ row("BIOS / firmware", info.bios or info.firmware) }}
+{{ row("System SKU", info.sku) }}
+<tr><td>Battery</td><td>{% if info.battery_percent and info.battery_percent|int >= 0 and info.battery_percent|int <= 100 %}{{ info.battery_percent }} %{% else %}-{% endif %}</td></tr>
+<tr><td>Virtual machine</td><td>{{ yn(info.is_vm) }}</td></tr>
+</table></section>
+<section class="card"><h2>System</h2><table>
+{{ row("Windows", (info.edition or info.edition_id or '') ~ ' ' ~ (d.os_version or '')) }}
+{{ row("Computer name", info.dns_name or info.device_name) }}
+{{ row("Domain", info.domain) }}
+{{ row("Language", info.language) }}
+{{ row("Local time on the PC", info.local_time) }}
+{{ row("Enrolled", d.enrolled_at|ts) }}
+{{ row("Last inventory", d.last_inventory|ts if d.last_inventory else none) }}
+<tr><td>MDM device ID</td><td><code>{{ d.udid }}</code></td></tr>
+</table></section>
+</div>
+{% if info.net %}<section class="card"><h2>Network adapters</h2><table class="list"><tr><th>MAC</th><th>IPv4</th><th>IPv6</th><th>Connected</th></tr>
+{% for mac, n in info.net.items() %}<tr><td><code>{{ mac }}</code></td><td>{{ n.IPAddressV4 or '-' }}</td><td class="note">{{ n.IPAddressV6 or '-' }}</td><td>{{ yn(n.IsConnected) }}</td></tr>{% endfor %}</table></section>{% endif %}
+{% if info._unsupported %}<details class="card"><summary class="note">{{ info._unsupported|length }} values this PC does not report</summary>
+<ul class="note">{% for k, v in info._unsupported.items() %}<li><code>{{ k }}</code> (status {{ v }})</li>{% endfor %}</ul></details>{% endif %}
+
+<section class="card"><h2>History</h2>{% if history %}<table class="list"><tr><th>Time</th><th>Admin</th><th>Action</th><th>Detail</th></tr>
+{% for r in history %}<tr><td>{{ r.ts|ts }}</td><td>{{ r.admin }}</td><td>{{ r.action }}</td><td>{{ r.detail }}</td></tr>{% endfor %}</table>{% else %}<p class="note">No admin actions yet.</p>{% endif %}</section>
+
+<section class="card"><h2>Commands</h2><table><tr><th>Sent</th><th>By</th><th>Command</th><th>Status</th><th>Info</th></tr>
+{% for c in cmds %}<tr><td>{{ c.created|ts }}</td><td>{{ c.created_by }}</td><td>{{ c.summary }}</td>
+<td><span class="st {{ c.status }}">{{ c.status }}</span>{% if c.status == 'queued' and d.status == 'approved' %}
+<form method="post" action="/admin/devices/{{ d.udid }}/cancel" class="inline">{{ csrf() }}<input type="hidden" name="cmd" value="{{ c.uuid }}"><button class="small grey">Cancel</button></form>{% endif %}</td><td>{{ c.error or '' }}</td></tr>{% endfor %}
+</table></section>
+
+{% if sess.role == "admin" %}<section class="card danger-zone"><h2>Danger zone</h2>
+{% if d.status == 'approved' %}
+<details><summary>Wipe (reset Windows - deletes everything)</summary><form method="post" action="/admin/devices/{{ d.udid }}/erase">{{ csrf() }}{{ confirm("Wipe this PC") }}</form></details>
+<details><summary>Remove from MDM (unenroll)</summary><form method="post" action="/admin/devices/{{ d.udid }}/unenroll">{{ csrf() }}{{ confirm("Unenroll") }}</form>
+<p class="note">The PC keeps its data. You can also do this on the PC: Settings → Accounts → Access work or school → Disconnect.</p></details>
+{% endif %}
+<details><summary>Forget (delete from this list)</summary><form method="post" action="/admin/devices/{{ d.udid }}/forget">{{ csrf() }}{{ confirm("Forget device") }}</form></details>
+</section>{% endif %}
+{% endblock %}

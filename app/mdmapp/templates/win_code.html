@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}
+<section class="card"><h1>Enroll a Windows PC</h1>
+<p class="bad">Shown only now. Valid for 24 hours, for one PC.</p>
+<ol>
+<li>On the PC (Windows 10/11 Pro, Enterprise or Education): <b>Settings → Accounts → Access work or school → Enroll only in device management</b>.</li>
+<li>E-mail address: <code class="sel">{{ user }}</code> (any name @ this domain works).</li>
+<li>Password: <code class="sel big">{{ code }}</code></li>
+<li>Back here: approve the PC in the device list.</li>
+</ol>
+<p class="note">Or open this link on the PC - it opens the same window with the e-mail filled in:<br><code class="sel">{{ link }}</code></p>
+<p class="note">Windows finds the server through <code>{{ host }}</code>.</p>
+<p><a class="button" href="/admin/enroll">Done</a></p></section>
+{% endblock %}

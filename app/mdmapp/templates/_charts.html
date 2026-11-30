@@ -1,0 +1,20 @@
+{% macro ring(title, r) %}<div class="widget"><h3>{{ title }}</h3><div class="wbody">
+<ul class="legend">{% for l in r.legend %}<li><span class="sw"><svg width="14" height="4"><rect width="14" height="4" fill="{{ l.color }}"/></svg></span>{{ l.label }} ({{ l.count }})</li>{% endfor %}</ul>
+<svg class="ring" viewBox="0 0 100 100" role="img" aria-label="{{ title }}">
+<circle cx="50" cy="50" r="{{ r.r }}" fill="none" stroke="#e5e7eb" stroke-width="18"/>
+{% for s in r.segs %}<circle cx="50" cy="50" r="{{ r.r }}" fill="none" stroke="{{ s.color }}" stroke-width="18" stroke-dasharray="{{ s.dash }} {{ r.circ }}" stroke-dashoffset="{{ s.offset }}" transform="rotate(-90 50 50)"><title>{{ s.label }}: {{ s.count }}</title></circle>{% endfor %}
+<text x="50" y="56" text-anchor="middle" font-size="16" font-weight="600" fill="#1d2330">{{ r.total }}</text></svg>
+</div></div>{% endmacro %}
+{% macro hbars(title, b) %}<div class="widget"><h3>{{ title }}</h3>
+{% if b.rows %}<svg class="bars" viewBox="0 0 {{ b.w }} {{ b.h }}" role="img" aria-label="{{ title }}">
+<line x1="{{ b.lw }}" y1="0" x2="{{ b.lw }}" y2="{{ b.h }}" stroke="#9ca3af"/>
+{% for r in b.rows %}<text x="{{ b.lw - 6 }}" y="{{ r.y + 17 }}" text-anchor="end" font-size="13" fill="#374151">{{ r.label }}</text>
+<rect x="{{ b.lw + 1 }}" y="{{ r.y + 5 }}" width="{{ r.len }}" height="16" fill="#2f6fde"/>
+<text x="{{ b.lw + r.len + 5 }}" y="{{ r.y + 17 }}" font-size="13" fill="#374151">{{ r.count }}</text>{% endfor %}</svg>
+{% else %}<p class="note">No data yet.</p>{% endif %}</div>{% endmacro %}
+{% macro vcols(title, c) %}<div class="widget"><h3>{{ title }}</h3>
+<svg class="bars" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ title }}">
+<line x1="0" y1="{{ c.base }}" x2="{{ c.w }}" y2="{{ c.base }}" stroke="#9ca3af"/>
+{% for k in c.cols %}{% if k.bh %}<rect x="{{ k.x }}" y="{{ c.base - k.bh }}" width="{{ k.bw }}" height="{{ k.bh }}" fill="#2f6fde"/>
+<text x="{{ k.cx }}" y="{{ c.base - k.bh - 4 }}" text-anchor="middle" font-size="13" fill="#374151">{{ k.count }}</text>{% endif %}
+<text x="{{ k.cx }}" y="{{ c.base + 15 }}" text-anchor="middle" font-size="13" fill="#374151">{{ k.label }}</text>{% endfor %}</svg></div>{% endmacro %}
