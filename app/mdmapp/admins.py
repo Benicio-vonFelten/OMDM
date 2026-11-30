@@ -57,7 +57,9 @@ def admins_page(request: Request):
         tokens = c.execute("SELECT * FROM api_tokens ORDER BY created DESC").fetchall()
     from . import windows
     return page(request, "admins.html", sess, admins=_admins(), roles=roles.ROLES, tokens=tokens, now=time.time(),
-                win=windows.settings(), win_host=windows.win_host(), winmeta=winpolicy.meta())
+                win=windows.settings(), win_host=windows.win_host(), winmeta=winpolicy.meta(),
+                apns_topic=config.get().topic, apns_until=(config.get().apns_not_after or "")[:10],
+                apns_error=db.get_setting("apns_error", "") or "")
 
 
 @app.post("/admin/admins", response_class=HTMLResponse)

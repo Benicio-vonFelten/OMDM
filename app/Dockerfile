@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt && useradd -r -u 10001 -m mdm && mkdir /data && chown mdm /data
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && useradd -r -u 10001 -m mdm && mkdir -p /data/tmp /shared && chown -R mdm /data /shared
 COPY mdmapp /srv/mdmapp
 WORKDIR /srv
 USER mdm

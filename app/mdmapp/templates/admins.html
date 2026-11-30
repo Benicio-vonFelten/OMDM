@@ -17,6 +17,14 @@
 <ul class="note">{% for k, v in roles.items() %}<li>{{ v }}</li>{% endfor %}</ul>
 <p class="note">A password and a 2FA QR code are shown once - give them to the person. They can add a passkey after the first login.</p></section>
 
+<section class="card"><h2>Apple push certificate</h2>
+{% if apns_topic %}<p>Topic <code>{{ apns_topic }}</code>{% if apns_until %}, valid until <b>{{ apns_until }}</b>{% endif %}.</p>
+<p class="note">Renew once a year at identity.apple.com <b>with the same Apple ID</b>, then upload the new files here.</p>
+{% else %}<p class="bad">Not uploaded yet - Macs, iPhones and iPads can't enroll without it. See INSTALL.md.</p>{% endif %}
+{% if apns_error %}<p class="flash err">{{ apns_error }}</p>{% endif %}
+<form method="post" action="/admin/apns" enctype="multipart/form-data" class="row">{{ csrf() }}
+<label>push.pem<input type="file" name="cert" required></label><label>push.key<input type="file" name="key" required></label><button>Upload</button></form>
+<p class="note">The private key goes straight to NanoMDM; it is not stored by the web app.</p></section>
 {% if win is defined %}<section class="card wincard"><h2>Windows clients</h2>
 <form method="post" action="/admin/windows/settings">{{ csrf() }}
 <label class="inline-label"><input type="checkbox" name="enabled" value="1"{% if win.enabled %} checked{% endif %}> Allow Windows PCs to enroll and be managed</label>

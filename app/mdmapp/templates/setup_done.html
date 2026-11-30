@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<section class="card narrow"><h1>Almost done</h1>
+<p>Scan this with an authenticator app (Google Authenticator, 1Password, Microsoft Authenticator …):</p>
+<img src="{{ qr }}" alt="2FA QR code" width="232" height="232">
+<p class="note">Or enter the code by hand: <code class="sel">{{ totp }}</code></p>
+<p>Then sign in as <b>{{ user }}</b>. Add a passkey afterwards (top right) to sign in without codes.</p>
+<p><a class="button" href="/admin/login">Sign in</a></p></section>
+{% endblock %}

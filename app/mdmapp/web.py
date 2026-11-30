@@ -143,10 +143,16 @@ def ping_loop(stop):
 async def lifespan(app):
     config.get()
     os.makedirs(config.get().pkg_dir, exist_ok=True)
+    if os.environ.get("TMPDIR"):
+        os.makedirs(os.environ["TMPDIR"], exist_ok=True)
     with db.conn():
         pass
+    setup.new_code()
     stop = threading.Event()
-    for target in (inventory_loop, osfeed.loop, winfeed.loop, ping_loop):
+    loops = [inventory_loop, osfeed.loop, winfeed.loop, ping_loop]
+    if os.environ.get("MDM_OFFLINE") != "1":          # tests / air-gapped: no downloads, no release check
+        loops += [geo.update_loop, more.release_loop]
+    for target in loops:
         threading.Thread(target=target, args=(stop,), daemon=True).start()
     yield
     stop.set()
@@ -167,12 +173,20 @@ async def headers(request: Request, call_next):
     # which the CSRF origin check must refuse. Other sites still get no referrer.
     resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["X-Frame-Options"] = "DENY"
-    if request.url.path.startswith(("/admin", "/enroll")) and "cache-control" not in resp.headers:
+    if request.url.path.startswith(("/admin", "/enroll", "/setup")) and "cache-control" not in resp.headers:
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
 # ---------------- internal (Docker network only; nginx refuses /internal) ----------------
+@app.get("/internal/tls-ask")
+def tls_ask(domain: str = ""):
+    """Caddy (Docker-only setup) asks before getting a certificate: only our own names."""
+    d = domain.strip().lower().rstrip(".")
+    ok = d == config.get().public_host or (windows.enabled() and d == windows.win_host())
+    return Response(status_code=200 if ok else 404)
+
+
 @app.post("/internal/webhook")
 async def nanomdm_webhook(request: Request):
     body = await request.body()
@@ -242,6 +256,9 @@ def enroll_page(request: Request, token: str):
 
 @app.get("/enroll/{token}/profile.mobileconfig")
 def enroll_profile(token: str):
+    if not config.get().topic:      # no Apple push certificate yet: don't hand out a broken profile (and keep the link)
+        return PlainTextResponse("This server is not ready for Apple devices yet (push certificate missing). "
+                                 "Ask your admin and try the link again later.", status_code=503)
     challenge = secrets.token_urlsafe(32)
     with db.conn() as c:
         row = _token_row(c, token)
@@ -323,6 +340,8 @@ async def http_errors(request: Request, exc: HTTPException):
 @app.get("/admin/login", response_class=HTMLResponse)
 def login_form(request: Request):
     admin_ctx(request, need_login=False)
+    if setup.needed():
+        return RedirectResponse("/setup", status_code=303)
     return templates.TemplateResponse(request, "login.html", {"error": None, "org": config.get().org_name})
 
 
@@ -1395,5 +1414,14 @@ def _itunes_lookup(app_id):
 
 from . import more  # noqa: E402,F401  (registers more routes on app)
 from . import admins, autodeploy, windows, winpolicy  # noqa: E402,F401
+from . import apns, setup  # noqa: E402
+
+
+def _page_plain(request, name, ctx):
+    return templates.TemplateResponse(request, name, {"sess": None, "msg": None, "org": config.get().org_name, **ctx})
+
+
+setup.register(app, templates, _page_plain)
+apns.register(app, admin_ctx, admin_post, back, MESSAGES)
 windows.register(app)
 windows.router_admin(app, admin_ctx, admin_post, page, back, MESSAGES)

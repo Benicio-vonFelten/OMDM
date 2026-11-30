@@ -29,7 +29,7 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 ## How it fits together
 
 ```
-Internet ── nginx (TLS) ──┬─ /mdm, /scep, /enroll ──► Apple devices    (NanoMDM + SCEP + app)
+Internet ── Caddy or nginx (TLS) ──┬─ /mdm, /scep, /enroll ──► Apple devices    (NanoMDM + SCEP + app)
                           ├─ enterpriseenrollment.<domain> ──► Windows PCs (app)
                           └─ /admin (only from your LAN) ──► web interface (app)
 ```
@@ -39,21 +39,41 @@ Internet ── nginx (TLS) ──┬─ /mdm, /scep, /enroll ──► Apple de
 | `app/` | Web interface, enrollment, Windows MDM, inventory, profiles, API (Python / FastAPI) |
 | [NanoMDM](https://github.com/micromdm/nanomdm) | Apple MDM protocol (Docker image) |
 | [micromdm/scep](https://github.com/micromdm/scep) | Device certificates for Apple devices (`scep/`) |
-| `install.sh` | Sets everything up: `.env` with secrets, containers, TLS certificate, nginx, first admin |
+| `compose.yml` | Docker-only setup: prebuilt images from ghcr.io + Caddy for HTTPS |
+| `install.sh` | Alternative setup behind your own nginx: `.env`, containers, certbot, nginx site, first admin |
 
-## Quick start
+## Quick start (Docker, about 5 minutes)
 
-You need a Linux server (Ubuntu/Debian) with Docker, nginx and certbot, a domain name pointing to it,
-ports 80 and 443 reachable, and an **Apple MDM push certificate** (free, see [INSTALL.md](INSTALL.md)).
+You need a Linux server with Docker, a domain name pointing to it and ports 80 + 443 free and reachable.
+Nothing else – HTTPS certificates, secrets and the device CA are created automatically.
 
 ```bash
-git clone https://github.com/Benicio-vonFelten/omdm.git && cd omdm
-# put push.pem + push.key into ~/mdm-apns/ (see INSTALL.md)
-MDM_HOST=mdm.example.org ./install.sh
+mkdir omdm && cd omdm
+curl -fsSLO https://raw.githubusercontent.com/Benicio-vonFelten/omdm/main/compose.yml
+echo "MDM_HOST=mdm.example.org" > .env
+docker compose up -d
+docker compose logs app | grep "setup code"
 ```
 
-Then open `https://mdm.example.org/admin` from your LAN and sign in with the admin account the installer created.
-Updating later: `git pull && ./install.sh`.
+Then, from your LAN, open `https://mdm.example.org/setup`, enter the setup code and create the first admin.
+Upload your Apple push certificate under **Admins** (free, see [INSTALL.md](INSTALL.md#3-apple-mdm-push-certificate-free)) –
+Windows PCs don't need one.
+
+### Upgrading
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+That's all: your data lives in Docker volumes and database changes are applied on start. OMDM shows
+"Update available" at the bottom of the page when a new release is out. `compose.yml` follows the current major
+version (`1`), so an update never brings breaking changes; to stay on an exact version put `OMDM_VERSION=1.1.0`
+into `.env`. Back up first (see [INSTALL.md](INSTALL.md#backups)) – it's one command.
+
+### Without Docker's HTTPS (own nginx)
+
+Already running nginx on 443? `MDM_HOST=mdm.example.org ./install.sh` sets OMDM up behind your nginx with certbot
+instead – see [INSTALL.md](INSTALL.md#option-b-installsh-with-your-own-nginx).
 
 Full guide (push certificate, DNS, Windows, backups): **[INSTALL.md](INSTALL.md)**
 

@@ -14,4 +14,4 @@
 {% if error %}<p class="flash err">{{ error }}</p>{% endif %}
 {% block body %}{% endblock %}
 </main>
-<footer class="credit">OMDM {{ omdm_version }} · Built with <span class="heart">♥</span> by {% if project_url %}<a href="{{ project_url }}" rel="noopener">{{ project_author }}</a>{% else %}{{ project_author }}{% endif %}</footer></body></html>
+<footer class="credit">{% if sess and update_available() %}<a href="/admin/health">Update available</a> · {% endif %}OMDM {{ omdm_version }} · Built with <span class="heart">♥</span> by {% if project_url %}<a href="{{ project_url }}" rel="noopener">{{ project_author }}</a>{% else %}{{ project_author }}{% endif %}</footer></body></html>

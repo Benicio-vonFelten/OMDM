@@ -264,4 +264,51 @@ def health_page(request: Request):
         counts = Counter(r[0] for r in c.execute("SELECT status FROM devices"))
     add("Old unanswered commands", stuck == 0, f"{stuck} older than 3 days" if stuck else "none", warn=True)
     add("Devices", True, ", ".join(f"{n} {k}" for k, n in counts.items()) or "none yet")
+    up = update_available()
+    add("OMDM version", not up, f"{config.VERSION} - {up['tag']} is available (docker compose pull && docker compose up -d)"
+        if up else f"{config.VERSION} (latest)", warn=True)
+    add("Apple push certificate uploaded", bool(cfg.topic), cfg.topic or "missing - upload it under Admins")
     return page(request, "health.html", sess, checks=checks)
+
+
+# ---------------- new OMDM version available? ----------------
+RELEASES = "https://api.github.com/repos/Benicio-vonFelten/omdm/releases/latest"
+
+
+def _vtuple(v):
+    try:
+        return tuple(int(x) for x in v.lstrip("v").split("-")[0].split("."))
+    except ValueError:
+        return (0,)
+
+
+def release_check():
+    import json
+    import urllib.request
+    req = urllib.request.Request(RELEASES, headers={"User-Agent": "omdm", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        d = json.load(r)
+    tag = str(d.get("tag_name", ""))[:40]
+    db.set_setting("latest_release", {"tag": tag, "url": str(d.get("html_url", ""))[:300], "checked": time.time()})
+    return tag
+
+
+def update_available():
+    rel = db.get_setting("latest_release", None) or {}
+    tag = rel.get("tag", "")
+    return rel if tag and _vtuple(tag) > _vtuple(config.VERSION) else None
+
+
+def release_loop(stop):
+    if stop.wait(60):
+        return
+    while True:
+        try:
+            release_check()
+        except Exception as e:  # noqa: BLE001
+            print(f"release check: {e}", flush=True)
+        if stop.wait(86400):
+            return
+
+
+templates.env.globals["update_available"] = update_available

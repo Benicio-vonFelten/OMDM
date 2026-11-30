@@ -23,7 +23,7 @@ os.environ.update({
     "MDM_PUBLIC_HOST": "mdm.example.test", "MDM_APNS_TOPIC": "com.apple.mgmt.External.test",
     "NANOMDM_API_KEY": "k", "WEBHOOK_HMAC_KEY": "hmackey", "SCEP_VERIFY_TOKEN": "scepsecret",
     "MDM_DATA": TMP, "MDM_ADMIN_NETS": "10.20.30.0/24,2001:db8:1::/64", "MDM_INSECURE_COOKIES": "1",
-    "MDM_APNS_NOT_AFTER": "2027-11-29T12:01:36Z", "MDM_SECRET_KEY": "test-secret-key",
+    "MDM_APNS_NOT_AFTER": "2027-11-29T12:01:36Z", "MDM_SECRET_KEY": "test-secret-key", "MDM_OFFLINE": "1",
 })
 
 from cryptography import x509                                    # noqa: E402
@@ -117,7 +117,9 @@ def test_admin_hidden_from_outside(client):
 
 
 def test_security_headers(client):
+    make_admin()
     r = client.get("/admin/login", headers=LAN)
+    assert "Sign in" in r.text or "password" in r.text
     assert "default-src 'none'" in r.headers["content-security-policy"]
     assert r.headers["x-frame-options"] == "DENY" and r.headers["cache-control"] == "no-store"
 
@@ -1266,3 +1268,86 @@ def test_windows_version_feed(client):
     page = client.get("/admin/devices/WIN-EOL", headers=LAN).text
     assert "No more updates for this Windows version" in page and "22H2" in page
     assert "no more updates" in client.get("/admin", headers=LAN).text
+
+
+def test_update_available_note(client):
+    from mdmapp import more
+    csrf = login(client)
+    db.set_setting("latest_release", {"tag": "v1.0.0", "url": "https://github.com/x", "checked": time.time()})
+    assert more.update_available() is None and "Update available" not in client.get("/admin", headers=LAN).text
+    db.set_setting("latest_release", {"tag": "v99.0.0", "url": "https://github.com/x", "checked": time.time()})
+    assert more.update_available()["tag"] == "v99.0.0" and "Update available" in client.get("/admin", headers=LAN).text
+    db.set_setting("latest_release", None)
+    assert csrf
+
+
+def _push_cert(topic="com.apple.mgmt.External.0f1e2d3c-4b5a-6978-8899-aabbccddeeff"):
+    from cryptography import x509 as X
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa as _rsa
+    import datetime as dt
+    k = _rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = X.Name([X.NameAttribute(X.NameOID.USER_ID, topic), X.NameAttribute(X.NameOID.COMMON_NAME, f"APSP:{topic[-12:]}")])
+    now = dt.datetime.now(dt.timezone.utc)
+    cert = (X.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key()).serial_number(7)
+            .not_valid_before(now).not_valid_after(now + dt.timedelta(days=365)).sign(k, hashes.SHA256()))
+    return (cert.public_bytes(serialization.Encoding.PEM),
+            k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+
+
+def test_docker_only_setup_pushcert_and_tls_ask(client, monkeypatch, tmp_path):
+    """Runs last: removes all admins to test the first-start setup."""
+    from mdmapp import apns, config as C, nanomdm as N, setup, windows
+    # shared secrets are created once and stay the same
+    monkeypatch.setattr(C, "SHARED_SECRETS", str(tmp_path / "shared" / "secrets.env"))
+    C.ensure_shared_secrets()
+    first = (tmp_path / "shared" / "secrets.env").read_text()
+    C.ensure_shared_secrets()
+    assert first == (tmp_path / "shared" / "secrets.env").read_text() and "NANOMDM_API_KEY=" in first
+    assert set(C._file_secrets()) == set(C.SECRET_KEYS)
+    # TLS ask: only our names
+    assert client.get("/internal/tls-ask?domain=mdm.example.test").status_code == 200
+    assert client.get("/internal/tls-ask?domain=evil.example.test").status_code == 404
+    db.set_setting("windows", {"enabled": True, "poll_minutes": 5})
+    assert client.get(f"/internal/tls-ask?domain={windows.win_host()}").status_code == 200
+    db.set_setting("windows", {"enabled": False, "poll_minutes": 5})
+    assert client.get(f"/internal/tls-ask?domain={windows.win_host()}").status_code == 404
+    # push certificate upload (NanoMDM mocked)
+    csrf = login(client)
+    cert, key = _push_cert()
+    sent = {}
+    monkeypatch.setattr(N, "_call", lambda m, p, body=None, ctype=None, timeout=20: sent.update(path=p, body=body) or
+                        {"topic": "com.apple.mgmt.External.0f1e2d3c-4b5a-6978-8899-aabbccddeeff"})
+    other_cert, other_key = _push_cert()
+    r = client.post("/admin/apns", headers=LAN, data={"csrf": csrf}, follow_redirects=False,
+                    files={"cert": ("push.pem", cert, "text/plain"), "key": ("push.key", other_key, "text/plain")})
+    assert "apnserr" in r.headers["location"] and "do not belong together" in client.get("/admin/admins", headers=LAN).text
+    r = client.post("/admin/apns", headers=LAN, data={"csrf": csrf}, follow_redirects=False,
+                    files={"cert": ("push.pem", cert, "text/plain"), "key": ("push.key", key, "text/plain")})
+    assert "apnstopic" in r.headers["location"]          # different topic than the test default -> warning
+    assert sent["path"] == "/v1/pushcert" and b"PRIVATE KEY" in sent["body"]
+    assert C.get().topic.endswith("aabbccddeeff") and "aabbccddeeff" in client.get("/admin/admins", headers=LAN).text
+    with db.conn() as c:
+        assert "PRIVATE KEY" not in "\n".join(c.iterdump())     # the key only goes to NanoMDM
+    with pytest.raises(apns.PushCertError):
+        apns.check(_selfsigned()[0], _selfsigned()[1])           # not an MDM push certificate
+    db.set_setting("apns", {})
+    # first start: no admin -> login redirects to /setup; setup code from the log
+    with db.conn() as c:
+        for t in ("sessions", "passkeys", "admins"):
+            c.execute(f"DELETE FROM {t}")
+    client.cookies.clear()
+    code = setup.new_code()
+    assert client.get("/admin/login", headers=LAN, follow_redirects=False).headers["location"] == "/setup"
+    assert client.get("/setup", headers={"X-Real-IP": "8.8.8.8"}).status_code == 404       # LAN only
+    bad = client.post("/setup", headers=LAN, data={"code": "WRONG", "username": "boss", "password": "long enough pw"})
+    assert "Wrong setup code" in bad.text
+    assert "at least 10" in client.post("/setup", headers=LAN, data={"code": code, "username": "boss", "password": "short"}).text
+    ok = client.post("/setup", headers=LAN, data={"code": code.lower(), "username": "boss", "password": "long enough pw", "org": "Example Ltd"})
+    assert ok.status_code == 200 and "data:image/svg+xml" in ok.text and ok.headers["cache-control"] == "no-store"
+    assert C.get().org_name == "Example Ltd"
+    with db.conn() as c:
+        assert c.execute("SELECT role FROM admins WHERE username='boss'").fetchone()[0] == "admin"
+    assert client.get("/setup", headers=LAN).status_code == 404                              # gone for good
+    assert client.post("/setup", headers=LAN, data={"code": code, "username": "x", "password": "long enough pw"}).status_code == 404
+    db.set_setting("org_name", None)

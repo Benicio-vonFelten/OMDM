@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 – 2026-11-30
+
+Docker-only setup: one `compose.yml`, no nginx, certbot or install script needed.
+
+- Prebuilt images on ghcr.io for app, SCEP and NanoMDM (amd64 + arm64), tagged `1.1.0`, `1.1`, `1` and `latest`
+- `compose.yml` with Caddy for HTTPS (Let's Encrypt, only for OMDM's own names) and hardened containers
+- Setup wizard in the browser: first admin with 2FA and organisation name, protected by a one-time code from the logs
+- Apple push certificate upload in the web interface (checked, then handed to NanoMDM)
+- Secrets and device CA are generated automatically on the first start
+- IP location database downloaded and refreshed automatically
+- "Update available" note when a new release is out; health page shows the version and push certificate state
+- Updating: `docker compose pull && docker compose up -d`
+- Enrollment shows a clear message instead of an error while no push certificate is set up
+- `install.sh` (own nginx) keeps working as before
+
 ## 1.0.0 – 2026-11-30
 
 First public release.

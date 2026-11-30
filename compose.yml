@@ -1,0 +1,115 @@
+# OMDM - Docker-only setup (Linux server). Start:
+#   echo "MDM_HOST=mdm.example.org" > .env && docker compose up -d
+# then open https://mdm.example.org/setup from your LAN (setup code: docker compose logs app).
+# Update: docker compose pull && docker compose up -d
+name: omdm
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [omdm]
+
+services:
+  # HTTPS for the MDM name (and enterpriseenrollment.<domain> for Windows): certificates from Let's Encrypt,
+  # renewed automatically. Runs on the host network so it sees the real client IPs (Docker would hide IPv6
+  # clients behind an internal address - which would look like "LAN").
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: host
+    configs: [{source: caddyfile, target: /etc/caddy/Caddyfile}]
+    volumes: [caddy_data:/data, caddy_config:/config]
+    depends_on: [app, scep]
+
+  app:
+    <<: *hardened
+    image: ghcr.io/benicio-vonfelten/omdm-app:${OMDM_VERSION:-1}
+    environment:
+      MDM_PUBLIC_HOST: ${MDM_HOST:?put MDM_HOST=mdm.example.org into .env}
+      MDM_ORG_NAME: ${MDM_ORG:-}
+      MDM_ADMIN_NETS: ${MDM_ADMIN_NETS:-}            # empty = private (LAN) ranges
+      MDM_WINDOWS_DOMAIN: ${MDM_WINDOWS_DOMAIN:-}
+      MDM_TZ: ${TZ:-UTC}
+      MDM_DATA: /data
+      TMPDIR: /data/tmp
+      NANOMDM_URL: http://nanomdm:9000
+      OMDM_SHARED_SECRETS: /shared/secrets.env
+    volumes: [app_data:/data, shared:/shared]
+    ports: ["127.0.0.1:${APP_PORT:-18100}:8080"]
+
+  scep:
+    <<: *hardened
+    image: ghcr.io/benicio-vonfelten/omdm-scep:${OMDM_VERSION:-1}
+    environment:
+      MDM_ORG_NAME: ${MDM_ORG:-OMDM}
+      MDM_COUNTRY: ${MDM_COUNTRY:-CH}
+    volumes: [scep_depot:/depot, "shared:/shared:ro"]
+    tmpfs: ["/tmp:size=1m,mode=1777"]
+    ports: ["127.0.0.1:${SCEP_PORT:-18102}:8080"]
+
+  nanomdm:
+    <<: *hardened
+    image: ghcr.io/benicio-vonfelten/omdm-nanomdm:${OMDM_VERSION:-1}
+    volumes: [nanomdm_data:/app/dbkv, "scep_depot:/depot:ro", "shared:/shared:ro"]
+
+volumes:
+  app_data:
+  shared:
+  scep_depot:
+  nanomdm_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  omdm:
+
+configs:
+  caddyfile:
+    content: |
+      {
+      	on_demand_tls {
+      		ask http://127.0.0.1:${APP_PORT:-18100}/internal/tls-ask
+      	}
+      }
+      (app) {
+      	reverse_proxy 127.0.0.1:${APP_PORT:-18100} {
+      		header_up X-Real-IP {remote_host}
+      	}
+      }
+      https:// {
+      	tls {
+      		on_demand
+      	}
+      	respond /internal/* 404
+      	@windows header_regexp win Host ^enterpriseenrollment\.
+      	handle @windows {
+      		@winpaths path /EnrollmentServer/* /ManagementServer/MDM.svc
+      		handle @winpaths {
+      			import app
+      		}
+      		respond 404
+      	}
+      	handle /scep {
+      		reverse_proxy 127.0.0.1:${SCEP_PORT:-18102}
+      	}
+      	@public path /mdm /enroll/* /pkg/* /static/* /healthz
+      	handle @public {
+      		import app
+      	}
+      	@lan remote_ip private_ranges
+      	handle @lan {
+      		import app
+      	}
+      	respond 404
+      }
+      http:// {
+      	# Windows asks for discovery over plain http first and does not follow redirects
+      	handle /EnrollmentServer/Discovery.svc {
+      		import app
+      	}
+      	handle {
+      		redir https://{host}{uri} permanent
+      	}
+      }
