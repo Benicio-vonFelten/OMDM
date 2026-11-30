@@ -105,6 +105,27 @@ another subnet (another VLAN, a VPN), add it to `MDM_ADMIN_NETS` in `.env` (comm
    Then **Enroll → New Windows enrollment code**, and on the PC: *Settings → Accounts → Access work or school →
    Enroll only in device management* with `anything@<your domain>` and the code as password.
 
+## Demo mode
+
+`MDM_DEMO=1` turns an OMDM instance into a public, read-only showcase with made-up devices: the admin pages
+open with one click from anywhere, every change is refused, and enrollment, check-in, SCEP, packages, setup and
+the API don't exist. Run it as its own container with its own data - **never set it on a server with real
+devices**. Example (`docker-compose.yml` of a demo):
+
+```yaml
+services:
+  app:
+    image: ghcr.io/benicio-vonfelten/omdm-app:1
+    environment: {MDM_DEMO: "1", MDM_PUBLIC_HOST: demo.example.org, MDM_DATA: /data, TMPDIR: /data/tmp,
+                  OMDM_SHARED_SECRETS: /data/shared/secrets.env}
+    volumes: ["./data:/data"]
+    ports: ["127.0.0.1:18120:8080"]
+    read_only: true
+```
+
+Put it behind your reverse proxy with HTTPS for `demo.example.org`. To show the Windows policy editor, copy a
+`winpolicies.json` (Admins → Windows clients on a normal instance) into the demo's data folder.
+
 ## Backups
 
 If the data is lost, all devices have to enroll again – so back it up, and keep your push certificate + key safe.

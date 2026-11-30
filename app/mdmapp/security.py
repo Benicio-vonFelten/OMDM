@@ -46,7 +46,7 @@ def is_admin_net(ip):
         return False
     if a.version == 6 and a.ipv4_mapped:
         a = a.ipv4_mapped
-    return any(a in n for n in config.get().admin_nets)
+    return config.get().demo or any(a in n for n in config.get().admin_nets)   # demo: public read-only showcase
 
 
 # ---------- passwords + TOTP ----------

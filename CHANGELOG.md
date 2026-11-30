@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 – 2026-11-30
+
+- Demo mode (`MDM_DEMO=1`): a public, read-only showcase with a made-up company (Macs, iPhones, an iPad,
+  Windows PCs). One click to open, every change is refused, device endpoints don't exist, data is rebuilt every
+  6 hours and follows Apple's and Microsoft's current versions. For showcases only - never on a real server.
+- Project website in `site/` (static, with screenshots)
+- Windows: the "no more updates" note says "upgrade to a newer Windows 11 version" on Windows 11
+- Dashboard charts shorten long model names instead of cutting them off
+
 ## 1.1.2 – 2026-11-30
 
 - `install.sh` setups use the prebuilt images from ghcr.io too (no more building on the server). Updating:

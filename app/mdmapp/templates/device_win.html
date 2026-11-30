@@ -18,7 +18,7 @@
 {% set o = osstatus(d) %}
 <div><span class="lbl">Windows</span><b>{{ info.edition or info.edition_id or '-' }}{% if o and o.version %} {{ o.version }}{% endif %}</b>
 <span class="note {{ 'bad' if o and o.state in ('update', 'eol') else '' }}">{{ d.os_version or '' }}</span>
-{% if o and o.state == 'eol' %}<span class="note bad">No more updates for this Windows version (only with Extended Security Updates) - upgrade to Windows 11.</span>
+{% if o and o.state == 'eol' %}<span class="note bad">No more updates for this Windows version (only with Extended Security Updates) - {{ 'upgrade to Windows 11' if (d.os_version or '').startswith('10.0.1') else 'upgrade to a newer Windows 11 version' }}.</span>
 {% elif o and o.state == 'update' %}<span class="note bad">update to {{ o.latest }} available</span>{% elif o %}<span class="note good">up to date</span>{% endif %}</div>
 <div><span class="lbl">Device</span><b>{{ d.model or '-' }}</b><span class="note">{{ win_arch.get(info.arch, info.arch or '') }}</span></div>
 <div><span class="lbl">Serial number</span><b>{{ d.serial or '-' }}</b></div>

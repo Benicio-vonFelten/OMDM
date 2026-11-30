@@ -27,7 +27,7 @@ def _req(name, extra=None):
     return v
 
 
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 PROJECT_AUTHOR = "Benicio von Felten"
 PROJECT_URL = "https://github.com/Benicio-vonFelten/omdm"
 
@@ -53,8 +53,10 @@ class Settings:
         self.secret_key = _req("MDM_SECRET_KEY", fs)                # encrypts saved Wi-Fi passwords
         self.scep_ca_fingerprint = os.environ.get("SCEP_CA_SHA1", "")   # hex, pins the SCEP CA in profiles
         self.data_dir = os.environ.get("MDM_DATA", "/data")
-        self.admin_nets = [ipaddress.ip_network(n.strip(), strict=False)
-                           for n in (os.environ.get("MDM_ADMIN_NETS") or PRIVATE_NETS).split(",") if n.strip()]
+        # demo mode: public, read-only showcase with made-up devices (see demo.py) - never for real devices
+        self.demo = os.environ.get("MDM_DEMO") == "1"
+        nets = os.environ.get("MDM_ADMIN_NETS") or PRIVATE_NETS        # demo: security.is_admin_net allows everyone
+        self.admin_nets = [ipaddress.ip_network(n.strip(), strict=False) for n in nets.split(",") if n.strip()]
         self.max_pkg_mb = int(os.environ.get("MDM_MAX_PKG_MB", "4096"))
         self.inventory_hours = int(os.environ.get("MDM_INVENTORY_HOURS", "24"))
         self.insecure_cookies = os.environ.get("MDM_INSECURE_COOKIES") == "1"   # tests only

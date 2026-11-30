@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}
+<section class="card narrow"><h1>OMDM demo</h1>
+<p>Look around a made-up company with Macs, iPhones, an iPad and Windows PCs. Everything is read-only:
+buttons show what OMDM can do, but changes are switched off.</p>
+<form method="post" action="/admin/demo-login"><button class="wide">Open the demo</button></form>
+<p class="note center">No account needed. The devices, people and places are invented.</p>
+<p class="note center"><a href="{{ project_url }}" rel="noopener">OMDM on GitHub</a> - install it on your own server for free.</p>
+</section>
+{% endblock %}

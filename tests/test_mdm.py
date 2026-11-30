@@ -1355,3 +1355,49 @@ def test_docker_only_setup_pushcert_and_tls_ask(client, monkeypatch, tmp_path):
     assert client.get("/setup", headers=LAN).status_code == 404                              # gone for good
     assert client.post("/setup", headers=LAN, data={"code": code, "username": "x", "password": "long enough pw"}).status_code == 404
     db.set_setting("org_name", None)
+
+
+def test_demo_mode_is_read_only(client, monkeypatch):
+    """Runs last: demo.seed() replaces the test data."""
+    from mdmapp import config as C, demo
+    monkeypatch.setattr(C.get(), "demo", True)
+    demo.seed()
+    outside = {"X-Real-IP": "8.8.8.8"}                       # demo: open to everyone
+    client.cookies.clear()
+    assert "Open the demo" in client.get("/admin/login", headers=outside).text
+    for p in ("/setup", "/enroll/x", "/mdm", "/api/v1/devices", "/pkg/a/b", "/internal/webhook",
+              "/EnrollmentServer/Discovery.svc", "/admin/passkeys"):
+        assert client.get(p, headers=outside).status_code == 404, p
+    assert client.post("/admin/demo-login", headers={**outside, "Origin": "https://evil.example"}).status_code == 403
+    r = client.post("/admin/demo-login", headers=outside, follow_redirects=False)
+    assert r.status_code == 303
+    page = client.get("/admin", headers=outside).text
+    assert "Demo - made-up devices" in page and "Example Corp" in page and "NanoMDM problem" not in page
+    udids = sorted(set(re.findall(r'/admin/devices/([0-9A-F-]{36})"', page)))
+    assert len(udids) == 12
+    for u in udids:
+        assert client.get(f"/admin/devices/{u}", headers=outside).status_code == 200
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+
+    def counts():
+        with db.conn() as c:
+            return [c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                    for t in ("commands", "admins", "config_profiles", "devices", "api_tokens", "audit", "win_queue")]
+    before = counts()
+    for p in (f"/admin/devices/{udids[0]}/erase", f"/admin/devices/{udids[0]}/lock", "/admin/admins", "/admin/tokens",
+              "/admin/profiles/new", "/admin/enroll", "/admin/bulk", "/admin/apns", "/admin/windows/ddf", "/admin/login"):
+        r = client.post(p, headers={**outside, "Referer": f"https://demo.example/admin/devices/{udids[0]}"},
+                        data={"csrf": csrf, "ack": "1", "username": "x", "role": "admin"}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == f"/admin/devices/{udids[0]}?m=demo", p
+    r = client.post("/admin/bulk", headers={**outside, "Referer": "https://evil.example//x"}, data={"csrf": csrf},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/admin?m=demo"            # never redirects anywhere else
+    assert counts() == before
+    assert "changes are switched off" in client.get(f"/admin/devices/{udids[0]}?m=demo", headers=outside).text
+    z, x, y = sorted(demo.tiles())[0]
+    assert client.get("/admin/tile/12/0/0.png", headers=outside).status_code == 404     # no open tile proxy
+    assert z == 8 and len(demo.tiles()) < 40
+    demo.keep_fresh()
+    monkeypatch.setattr(C.get(), "demo", False)
+    client.cookies.clear()
+    assert client.get("/admin/login", headers=outside).status_code == 404      # normal mode: LAN only again

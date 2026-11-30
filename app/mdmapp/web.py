@@ -10,6 +10,7 @@ import secrets
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -21,12 +22,13 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as UploadFileType
 
-from . import commands, config, csr, db, geo, nanomdm, osfeed, passkeys, profiles, roles, secretbox, security, ui, webhook, winfeed
+from . import commands, config, csr, db, demo, geo, nanomdm, osfeed, passkeys, profiles, roles, secretbox, security, ui, webhook, winfeed
 
 HERE = os.path.dirname(__file__)
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
 ENROLL_TTL = 24 * 3600
 MESSAGES = {   # fixed texts only - nothing from the URL is ever echoed into the page
+    "demo": "This is a demo - changes are switched off. Install OMDM on your own server to try everything.",
     "queued": "Command sent. The device carries it out the next time it is awake and online.",
     "approved": "Device approved.", "link": "Enrollment link created.", "revoked": "Link revoked.",
     "uploaded": "Package uploaded.", "deleted": "Deleted.", "forgotten": "Device removed from the list.",
@@ -68,6 +70,7 @@ templates.env.globals["online"] = ui.online
 templates.env.globals["project_author"] = config.PROJECT_AUTHOR
 templates.env.globals["project_url"] = config.PROJECT_URL
 templates.env.globals["omdm_version"] = config.VERSION
+templates.env.globals["demo_mode"] = demo.enabled
 templates.env.filters["dname"] = lambda d: (d["label"] if "label" in d.keys() and d["label"] else None) or d["name"] or d["serial"] or d["udid"]
 templates.env.globals["devstate"] = ui.state
 templates.env.globals["donut"] = ui.donut
@@ -147,10 +150,15 @@ async def lifespan(app):
         os.makedirs(os.environ["TMPDIR"], exist_ok=True)
     with db.conn():
         pass
-    setup.new_code()
+    if not config.get().demo:
+        setup.new_code()
     stop = threading.Event()
-    loops = [inventory_loop, osfeed.loop, winfeed.loop, ping_loop]
-    if os.environ.get("MDM_OFFLINE") != "1":          # tests / air-gapped: no downloads, no release check
+    if config.get().demo:                            # made-up devices: nothing to ping or ask, data rebuilt by demo.loop
+        demo.seed()
+        loops = [demo.loop] + ([osfeed.loop, winfeed.loop] if os.environ.get("MDM_OFFLINE") != "1" else [])
+    else:
+        loops = [inventory_loop, osfeed.loop, winfeed.loop, ping_loop]
+    if os.environ.get("MDM_OFFLINE") != "1" and not config.get().demo:   # tests / air-gapped: no downloads
         loops += [geo.update_loop, more.release_loop]
     for target in loops:
         threading.Thread(target=target, args=(stop,), daemon=True).start()
@@ -160,6 +168,23 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
+
+
+@app.middleware("http")
+async def demo_guard(request: Request, call_next):
+    """Demo mode: device endpoints don't exist and every change is refused (back to the page with a note)."""
+    if config.get().demo:
+        p = request.url.path
+        if p in ("/", "/admin/"):
+            return RedirectResponse("/admin", status_code=303)
+        if p.startswith(demo.BLOCKED):
+            return Response("Not available in the demo.", status_code=404, media_type="text/plain")
+        if request.method not in ("GET", "HEAD") and p not in demo.ALLOWED_POST:
+            ref = urllib.parse.urlsplit(request.headers.get("referer", "")).path
+            if not ref.startswith("/admin") or ref.startswith("/admin/login"):
+                ref = "/admin"
+            return RedirectResponse(ref + "?m=demo", status_code=303)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -340,9 +365,27 @@ async def http_errors(request: Request, exc: HTTPException):
 @app.get("/admin/login", response_class=HTMLResponse)
 def login_form(request: Request):
     admin_ctx(request, need_login=False)
+    if config.get().demo:
+        return templates.TemplateResponse(request, "demo_login.html", {"error": None, "org": config.get().org_name})
     if setup.needed():
         return RedirectResponse("/setup", status_code=303)
     return templates.TemplateResponse(request, "login.html", {"error": None, "org": config.get().org_name})
+
+
+@app.post("/admin/demo-login")
+async def demo_login(request: Request):
+    """Demo only: one click, no password - opens a session for the shared demo user."""
+    if not config.get().demo:
+        raise HTTPException(404)
+    ip, _ = admin_ctx(request, need_login=False)
+    origin = request.headers.get("origin")
+    if origin and origin != config.get().base_url:
+        raise HTTPException(403)
+    token = security.create_session(demo.login(), ip)
+    resp = RedirectResponse("/admin", status_code=303)
+    resp.set_cookie(security.COOKIE, token, httponly=True, secure=not config.get().insecure_cookies,
+                    samesite="strict", path="/admin", max_age=security.SESSION_MAX)
+    return resp
 
 
 @app.post("/admin/login")
@@ -569,7 +612,8 @@ def dashboard(request: Request):
         libprofs = c.execute("SELECT id, name FROM config_profiles ORDER BY name").fetchall()
     apns = {"ok": True, "not_after": None, "days": None}
     try:
-        nanomdm.version()
+        if not config.get().demo:               # the demo has no NanoMDM
+            nanomdm.version()
     except nanomdm.NanoError as e:
         apns = {"ok": False, "error": str(e)[:200]}
     na = config.get().apns_not_after
@@ -678,6 +722,8 @@ def device_page(request: Request, udid: str):
 @app.get("/admin/tile/{z}/{x}/{y}.png")
 def map_tile(request: Request, z: int, x: int, y: int):
     admin_ctx(request)
+    if config.get().demo and (z, x, y) not in demo.tiles():
+        raise HTTPException(404)
     data = ui.tile(z, x, y)
     if not data:
         raise HTTPException(404)

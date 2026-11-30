@@ -125,13 +125,17 @@ def ring(segments, r=40):
             "legend": [{"label": l, "count": c, "color": col} for l, c, col in segments]}
 
 
+def _fit(s, n):
+    return s if len(s) <= n else s[:n - 1].rstrip() + "…"
+
+
 def bars(items, width=240, row=28, label_w=88):
     """items: [(label, count)] -> horizontal bar chart data."""
     items = [i for i in items if i[1] > 0]
     top = max([c for _, c in items] or [1])
     span = width - label_w - 30
     return {"w": width, "h": max(row * len(items), row), "lw": label_w,
-            "rows": [{"label": str(l)[:18], "count": c, "y": i * row, "len": max(2, round(span * c / top))}
+            "rows": [{"label": _fit(str(l), label_w // 8), "count": c, "y": i * row, "len": max(2, round(span * c / top))}
                      for i, (l, c) in enumerate(items)]}
 
 

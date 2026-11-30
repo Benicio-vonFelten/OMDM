@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OMDM - Open Mobile Device Management</title>
+<meta name="description" content="OMDM is a free, open-source MDM you run on your own server. Manage Macs, iPhones, iPads and Windows PCs - no cloud, no subscription.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="logo" href="#">OMDM</a>
+  <nav><a href="#features">Features</a><a href="#screens">Screenshots</a><a href="#install">Install</a>
+  <a href="https://github.com/Benicio-vonFelten/omdm" rel="noopener">GitHub</a></nav>
+</header>
+
+<section class="hero">
+  <h1>Manage Macs, iPhones and Windows PCs.<br>On your own server.</h1>
+  <p class="lead">OMDM is a free, open-source device management system. No cloud, no subscription, no per-device fees -
+  your devices talk only to your server.</p>
+  <p class="cta"><a class="btn" href="{{DEMO_URL}}">Try the demo</a>
+  <a class="btn ghost" href="https://github.com/Benicio-vonFelten/omdm" rel="noopener">View on GitHub</a></p>
+  <img class="shot big" src="img/dashboard.webp" width="1600" height="1012" alt="OMDM dashboard with charts for device types, reachability, updates and encryption, and the device list">
+</section>
+
+<section class="name">
+  <h2>What's in the name?</h2>
+  <div class="letters">
+    <div><b>O</b><span>Open</span><p>Open source under the MIT licence. Read the code, change it, use it at work - for free.</p></div>
+    <div><b>M</b><span>Mobile</span><p>Phones, tablets and laptops - the devices that leave the office.</p></div>
+    <div><b>D</b><span>Device</span><p>Macs, iPhones, iPads and Windows 10/11 PCs in one list.</p></div>
+    <div><b>M</b><span>Management</span><p>See what they are, keep them safe, send settings and apps, lock or wipe them.</p></div>
+  </div>
+</section>
+
+<section id="features">
+  <h2>What it does</h2>
+  <div class="grid">
+    <div class="feat"><h3>One list for every device</h3><p>Model, serial number, OS version, storage, battery, installed apps,
+      where it last checked in from - for Apple and Windows devices side by side.</p></div>
+    <div class="feat"><h3>Update status</h3><p>Compares every device with Apple's and Microsoft's official release lists
+      and marks missing security updates in red.</p></div>
+    <div class="feat"><h3>Lock, restart, wipe</h3><p>Lock a lost laptop, restart a PC, erase a device before it leaves the
+      company - with confirmation and 2FA for the dangerous ones.</p></div>
+    <div class="feat"><h3>Profiles &amp; Wi-Fi</h3><p>Passcode rules, all Apple restrictions, Wi-Fi (also 802.1X), VPN, mail,
+      certificates, web clips - built in the browser, deployed with one click.</p></div>
+    <div class="feat"><h3>Windows Group Policy</h3><p>All 3600+ Windows policies from Microsoft's own definitions, searchable.
+      Apply them to PCs and remove them again.</p></div>
+    <div class="feat"><h3>Compliance</h3><p>Encryption on, firewall on, OS up to date, reported recently - choose your
+      rules and see at a glance which devices fail them.</p></div>
+    <div class="feat"><h3>Apps</h3><p>Upload a Mac installer once, install it on any Mac. See which apps (and versions)
+      are installed across the fleet.</p></div>
+    <div class="feat"><h3>Secure by design</h3><p>Admin area only from your own network, passkeys or password + 2FA,
+      roles (viewer / helpdesk / admin), full audit log.</p></div>
+    <div class="feat"><h3>Easy to run</h3><p>One <code>compose.yml</code>, automatic HTTPS, a setup page in the browser.
+      Updating is <code>docker compose pull</code>.</p></div>
+  </div>
+</section>
+
+<section id="screens">
+  <h2>How it looks</h2>
+  <div class="gallery">
+    <figure><img class="shot" src="img/mac.webp" width="1600" height="1012" loading="lazy" alt="Mac details: macOS version, reachability, storage, FileVault and firewall"><figcaption>A Mac: OS status, storage, security</figcaption></figure>
+    <figure><img class="shot" src="img/windows.webp" width="1600" height="1012" loading="lazy" alt="Windows PC details with update warning and applied Windows policies"><figcaption>A Windows PC with its policies</figcaption></figure>
+    <figure><img class="shot" src="img/iphone.webp" width="1600" height="1012" loading="lazy" alt="iPhone details: iOS version, passcode, carrier, backup"><figcaption>An iPhone</figcaption></figure>
+    <figure><img class="shot" src="img/compliance.webp" width="1600" height="1012" loading="lazy" alt="Compliance list with reasons like FileVault off or update missing"><figcaption>Compliance at a glance</figcaption></figure>
+    <figure><img class="shot" src="img/profiles.webp" width="1600" height="1012" loading="lazy" alt="Profile library with deploy and auto-deploy"><figcaption>Profile library</figcaption></figure>
+    <figure><img class="shot" src="img/winpolicy.webp" width="1600" height="1012" loading="lazy" alt="Windows policy editor with search over all Policy CSP settings"><figcaption>Windows policy editor</figcaption></figure>
+  </div>
+  <p class="center"><a class="btn" href="{{DEMO_URL}}">Click through the demo yourself</a></p>
+  <p class="note center">Made-up company, read-only - nothing you click there changes anything.</p>
+</section>
+
+<section id="install">
+  <h2>Install in five minutes</h2>
+  <p>You need a Linux server with Docker and a domain name pointing to it.</p>
+<pre><code>mkdir omdm &amp;&amp; cd omdm
+curl -fsSL -o compose.yml https://raw.githubusercontent.com/Benicio-vonFelten/omdm/main/deploy/compose.yml
+echo "MDM_HOST=mdm.example.org" &gt; .env
+docker compose up -d</code></pre>
+  <p>Then open <code>https://mdm.example.org/setup</code> from your network and create the first admin.
+  Apple devices need a free push certificate from Apple; Windows PCs need nothing extra.
+  Full guide: <a href="https://github.com/Benicio-vonFelten/omdm/blob/main/INSTALL.md" rel="noopener">INSTALL.md</a>.</p>
+  <p class="note">Honest limits: without Apple Business Manager, Apple devices are not "supervised", so a few features
+  (forced macOS updates, App Store installs, Lost Mode) aren't available. Windows needs Pro, Enterprise or Education.</p>
+</section>
+
+<footer>
+  <p>OMDM is free software under the MIT licence ·
+  <a href="https://github.com/Benicio-vonFelten/omdm" rel="noopener">Source code</a> ·
+  <a href="https://github.com/Benicio-vonFelten/omdm/blob/main/SECURITY.md" rel="noopener">Security</a></p>
+  <p>Built with <a class="heart" href="https://claude.ai" rel="noopener" title="Made with Claude">♥</a> by
+  <a href="https://github.com/Benicio-vonFelten" rel="noopener">Benicio von Felten</a></p>
+</footer>
+</body>
+</html>

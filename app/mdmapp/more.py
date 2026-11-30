@@ -221,7 +221,7 @@ def health_page(request: Request):
         checks.append({"name": name, "state": "ok" if ok else ("warn" if warn else "bad"), "detail": detail})
 
     try:
-        add("NanoMDM", True, f"running, version {nanomdm.version()}")
+        add("NanoMDM", True, "demo - no real devices" if cfg.demo else f"running, version {nanomdm.version()}")
     except Exception as e:
         add("NanoMDM", False, f"not reachable: {str(e)[:120]}")
     days = None
