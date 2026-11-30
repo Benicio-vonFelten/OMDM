@@ -1,8 +1,15 @@
 # Changelog
 
+## 1.1.1 – 2026-11-30
+
+- Fix: the Docker-only `compose.yml` moved to `deploy/compose.yml`. Next to `docker-compose.yml` Docker picked it
+  for `install.sh` setups and the update stopped with "required variable MDM_HOST is missing".
+  Docker-only users: nothing changes (the downloaded file is still called `compose.yml`).
+- Health page shows the right update command for `install.sh` setups
+
 ## 1.1.0 – 2026-11-30
 
-Docker-only setup: one `compose.yml`, no nginx, certbot or install script needed.
+Docker-only setup: one `compose.yml` (in `deploy/`), no nginx, certbot or install script needed.
 
 - Prebuilt images on ghcr.io for app, SCEP and NanoMDM (amd64 + arm64), tagged `1.1.0`, `1.1`, `1` and `latest`
 - `compose.yml` with Caddy for HTTPS (Let's Encrypt, only for OMDM's own names) and hardened containers

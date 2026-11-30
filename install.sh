@@ -5,6 +5,7 @@
 # docker, nginx, certbot. Safe to run again (keeps secrets, data, CA and admins). See INSTALL.md.
 set -eu
 cd "$(dirname "$0")"
+export COMPOSE_FILE=docker-compose.yml   # never the Docker-only file (deploy/compose.yml), even if copied here
 if [ -z "${MDM_HOST:-}" ] && [ -s .env ]; then MDM_HOST=$(grep -E '^MDM_PUBLIC_HOST=' .env | cut -d= -f2-); fi
 HOST=${MDM_HOST:-}
 APNS=${APNS_DIR:-$HOME/mdm-apns}

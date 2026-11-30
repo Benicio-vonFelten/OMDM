@@ -36,7 +36,7 @@ NanoMDM and not stored in OMDM's database. Keep a copy somewhere safe – you ne
 
 ```bash
 mkdir omdm && cd omdm
-curl -fsSLO https://raw.githubusercontent.com/Benicio-vonFelten/omdm/main/compose.yml
+curl -fsSLO https://raw.githubusercontent.com/Benicio-vonFelten/omdm/main/deploy/compose.yml
 echo "MDM_HOST=mdm.example.org" > .env
 docker compose up -d
 docker compose logs app | grep "setup code"

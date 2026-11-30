@@ -39,7 +39,7 @@ Internet ── Caddy or nginx (TLS) ──┬─ /mdm, /scep, /enroll ──►
 | `app/` | Web interface, enrollment, Windows MDM, inventory, profiles, API (Python / FastAPI) |
 | [NanoMDM](https://github.com/micromdm/nanomdm) | Apple MDM protocol (Docker image) |
 | [micromdm/scep](https://github.com/micromdm/scep) | Device certificates for Apple devices (`scep/`) |
-| `compose.yml` | Docker-only setup: prebuilt images from ghcr.io + Caddy for HTTPS |
+| `deploy/compose.yml` | Docker-only setup: prebuilt images from ghcr.io + Caddy for HTTPS |
 | `install.sh` | Alternative setup behind your own nginx: `.env`, containers, certbot, nginx site, first admin |
 
 ## Quick start (Docker, about 5 minutes)
@@ -49,7 +49,7 @@ Nothing else – HTTPS certificates, secrets and the device CA are created autom
 
 ```bash
 mkdir omdm && cd omdm
-curl -fsSLO https://raw.githubusercontent.com/Benicio-vonFelten/omdm/main/compose.yml
+curl -fsSLO https://raw.githubusercontent.com/Benicio-vonFelten/omdm/main/deploy/compose.yml
 echo "MDM_HOST=mdm.example.org" > .env
 docker compose up -d
 docker compose logs app | grep "setup code"
