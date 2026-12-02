@@ -280,7 +280,7 @@ def enroll_page(request: Request, token: str):
 
 
 @app.get("/enroll/{token}/profile.mobileconfig")
-def enroll_profile(token: str):
+def enroll_profile(request: Request, token: str):
     if not config.get().topic:      # no Apple push certificate yet: don't hand out a broken profile (and keep the link)
         return PlainTextResponse("This server is not ready for Apple devices yet (push certificate missing). "
                                  "Ask your admin and try the link again later.", status_code=503)
@@ -295,7 +295,8 @@ def enroll_profile(token: str):
         if cur.rowcount != 1:
             raise HTTPException(404)
         label = row["label"]
-    data = profiles.enrollment_profile(challenge, label)
+    ua = request.headers.get("user-agent", "")
+    data = profiles.enrollment_profile(challenge, label, mobile=("iPhone" in ua or "iPad" in ua))
     return Response(data, media_type="application/x-apple-aspen-config",
                     headers={"Content-Disposition": 'attachment; filename="enroll.mobileconfig"'})
 
