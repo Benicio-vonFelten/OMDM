@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs, auto %}{{ tabs([("/admin/packages", "Library (install)"), ("/admin/apps", "Installed on devices")], "/admin/packages") }}
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs, auto %}{{ tabs([("/admin/packages", "Mac packages"), ("/admin/store", "App Store"), ("/admin/apps", "Installed on devices")], "/admin/packages") }}
 <section class="card"><h1>Mac apps (.pkg)</h1>
 <p>Signed installer packages (.pkg, "distribution" packages as most vendors ship them). Macs download them over HTTPS from a secret link and check the SHA-256.</p>
 <form method="post" action="/admin/packages" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ sess.csrf }}">

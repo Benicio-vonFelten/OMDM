@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}{{ org }} MDM{% endblock %}</title><link rel="stylesheet" href="/static/style.css"></head>
+<title>{% block title %}{{ org }} MDM{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v={{ asset_v('style.css') }}"></head>
 <body>
 {% if demo_mode() %}<p class="demobar">Demo - made-up devices, changes are switched off. <a href="{{ project_url }}" rel="noopener">Get OMDM for your own devices</a></p>{% endif %}
 {% if sess %}

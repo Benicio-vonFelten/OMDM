@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/packages", "Mac packages"), ("/admin/store", "App Store"), ("/admin/apps", "Installed on devices")], "/admin/store") }}
+{% if result %}<section class="card"><h2>{{ result.action }}</h2>
+{% if result.error %}<p class="flash err">{{ result.error }}</p>{% endif %}
+{% if result.done %}<p class="good">Queued {{ result.done|length }} command{{ '' if result.done|length == 1 else 's' }}{% if result.pushfail %} <span class="bad">(push to Apple failed - check the APNs certificate)</span>{% endif %}:</p>
+<ul>{% for x in result.done %}<li><a href="/admin/devices/{{ x.udid }}">{{ x.name }}</a></li>{% endfor %}</ul>
+<p class="note">The status (queued → Acknowledged / NotNow / Error) shows in "Recent app commands" below - reload to refresh.</p>{% endif %}
+{% if result.skipped %}<p class="bad">Not sent:</p><ul>{% for x in result.skipped %}<li>{{ x.name }} - {{ x.why }}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
+<section class="card"><h1>App Store apps</h1>
+<form method="post" action="/admin/store/add" class="row"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+<input name="app" required placeholder="App Store number or link  (e.g. 6757406184)" aria-label="App Store number or link" style="max-width:420px"><button class="ok">Add app</button></form>
+<p class="note">Paste the number or the apps.apple.com link. The name and bundle ID are looked up at Apple. Then tick the app and the device(s) below and press Install.</p></section>
+
+<form method="post" action="/admin/store/deploy" id="dep"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+<section class="card"><h2>Install on</h2>
+<div class="devpick">{% for d in devs %}<label class="inline-label"><input type="checkbox" name="udid" value="{{ d.udid }}"> {{ d|dname }} <span class="note">{{ d.model or '' }}</span></label>
+{% else %}<p class="note">No approved devices yet.</p>{% endfor %}</div>
+<div class="row"><button name="action" value="storeinstall" class="ok">Install ticked apps</button>
+<button name="action" value="storesettings" class="grey">Send settings of ticked apps (already installed)</button></div>
+<p class="note">Tick the devices here and the apps below. Settings you saved for an app are sent along with its install. The phone may ask its user to confirm.</p></section></form>
+
+<section class="card"><h2>Apps</h2>
+{% for r in rows %}<div class="approw"><input type="checkbox" form="dep" name="app" value="{{ r.id }}" aria-label="Select {{ r.name }}">
+<details class="storeapp"><summary><b>{{ r.name }}</b> <span class="note">{{ r.itunes_id }}{% if r.bundle_id %} · {{ r.bundle_id }}{% endif %} · {{ nset[r.id] }} setting{{ '' if nset[r.id] == 1 else 's' }}</span></summary>
+<h3>App settings</h3>
+{% if show %}<form method="post" action="/admin/store/{{ r.id }}/settings"><input type="hidden" name="csrf" value="{{ sess.csrf }}">
+<label>Bundle ID <span class="note">(needed for "Send settings only")</span><input name="bundle_id" value="{{ r.bundle_id or '' }}" placeholder="com.example.app"></label>
+<table class="cfg"><tr><th>Key</th><th>Type</th><th>Value / default</th><th>Per device</th><th></th></tr>
+{% for it in cfg[r.id] %}<tr><td><input name="k" value="{{ it.k }}"></td>
+<td><select name="t">{% for t in types %}<option{{ ' selected' if t == it.t }}>{{ t }}</option>{% endfor %}</select></td>
+<td><input name="v" value="{{ it.v }}"></td><td><select name="pd"><option value="0">no</option><option value="1"{{ ' selected' if it.pd }}>yes</option></select></td><td><button type="button" class="small grey" data-del-row>✕</button></td></tr>{% endfor %}
+</table>
+<div class="row"><button type="button" class="grey" data-add-row>+ Add setting</button><button>Save settings</button></div>
+<p class="note">Each app has its own keys (see its documentation). Booleans: true / false. "Per device: yes" keeps the value as a default that you can change when installing from a device page. Saved settings are stored encrypted.</p></form>
+<form method="post" action="/admin/store/{{ r.id }}/delete"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="small danger">Remove app from list</button></form>
+{% else %}<p class="note">Settings are only visible to admins.</p>{% endif %}
+</details></div>
+{% else %}<p class="note">No apps yet - add one above.</p>{% endfor %}</section>
+
+<section class="card"><h2>Recent app commands</h2>
+<table class="list"><tr><th>Sent</th><th>By</th><th>Device</th><th>Command</th><th>Status</th><th>Info</th></tr>
+{% for c in recent %}<tr><td>{{ c.created|ts }}</td><td>{{ c.created_by }}</td><td><a href="/admin/devices/{{ c.udid }}">{{ c.dname or c.serial or c.udid }}</a></td><td>{{ c.summary }}</td>
+<td><span class="st {{ c.status }}">{{ c.status }}</span></td><td>{{ c.error or '' }}
+{% if c.payload_enc and sess.role == 'admin' %}<details><summary class="note">Show command</summary><pre class="sel">{{ cmd_payload(c) }}</pre></details>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="note">Nothing sent yet.</td></tr>{% endfor %}</table>
+<p class="note">Status: queued = waiting for the device, NotNow = device is busy/locked and will retry, Acknowledged = done. Reload to refresh.</p></section>
+<template id="cfgrow"><tr><td><input name="k" placeholder="key"></td><td><select name="t">{% for t in types %}<option>{{ t }}</option>{% endfor %}</select></td>
+<td><input name="v" placeholder="value"></td><td><select name="pd"><option value="0">no</option><option value="1">yes</option></select></td><td><button type="button" class="small grey" data-del-row>✕</button></td></tr></template>
+<script src="/static/store.js?v={{ asset_v('store.js') }}"></script>
+{% endblock %}

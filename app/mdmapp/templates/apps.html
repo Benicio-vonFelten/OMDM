@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/packages", "Library (install)"), ("/admin/apps", "Installed on devices")], "/admin/apps") }}
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/packages", "Mac packages"), ("/admin/store", "App Store"), ("/admin/apps", "Installed on devices")], "/admin/apps") }}
 {% if one %}
 <section class="card"><p><a href="/admin/apps">← All apps</a></p><h1>{{ one.name }}</h1><p class="note">{{ one.id }}</p>
 <p>{% for v, n in one.versions.most_common() %}<span class="pill">{{ v }} × {{ n }}</span> {% endfor %}</p>

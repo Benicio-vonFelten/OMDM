@@ -139,14 +139,38 @@ def install_package(pkg, url):
     return "InstallEnterpriseApplication", cmd, f"Install {pkg['name']} {pkg['version']}"
 
 
-def install_store_app(app):
+def install_store_app(app, config=None):
     """App Store app by its ID. Unsupervised: the user is asked on the device and the app comes from their
     Apple Account. ManagementFlags 1 = remove the app when the MDM is removed."""
     cmd = {"RequestType": "InstallApplication", "iTunesStoreID": int(app["itunes_id"]),
            "Options": {"PurchaseMethod": 0},         # 0 = free app via the user's Apple Account (no VPP)
            "ChangeManagementState": "Managed",        # if the user installed it already: take it over
            "ManagementFlags": 1}
+    if config:                                        # managed app configuration, applied together with the install
+        cmd["Configuration"] = config
     return "InstallApplication", cmd, f"Install {app['name']} (App Store)"
+
+
+def app_settings(app, config):
+    """Managed app configuration for an app that is already installed (Settings > ApplicationConfiguration)."""
+    cmd = {"RequestType": "Settings", "Settings": [
+        {"Item": "ApplicationConfiguration", "Identifier": app["bundle_id"], "Configuration": config}]}
+    return "Settings", cmd, f"Settings for {app['name']}"
+
+
+def custom(plist_bytes):
+    """Admin-typed command. Accepts the full plist ({CommandUUID, Command}) or just the Command dict.
+    The CommandUUID is always replaced by a fresh one. -> (request_type, command_dict, summary)"""
+    try:
+        obj = plistlib.loads(plist_bytes)
+    except Exception as e:
+        raise ValueError(f"not a valid property list: {str(e)[:150]}")
+    if not isinstance(obj, dict):
+        raise ValueError("the top level must be a <dict>")
+    cmd = obj.get("Command", obj) if "Command" in obj else obj
+    if not isinstance(cmd, dict) or not isinstance(cmd.get("RequestType"), str) or not cmd["RequestType"]:
+        raise ValueError("the Command dict needs a RequestType string")
+    return cmd["RequestType"], cmd, f"Custom command: {cmd['RequestType']}"
 
 
 def remove_app(bundle_id):
