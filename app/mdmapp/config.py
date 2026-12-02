@@ -27,7 +27,7 @@ def _req(name, extra=None):
     return v
 
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 PROJECT_AUTHOR = "Benicio von Felten"
 PROJECT_URL = "https://github.com/Benicio-vonFelten/omdm"
 

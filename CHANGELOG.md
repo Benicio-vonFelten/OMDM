@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 – 2026-12-02
+
+- Demo: Anna's iPhone is a supervised company phone, so the demo shows what supervised iPhones get
+  (Lost Mode, restart and shut down, Bluetooth, App Store apps); Marco's iPhone stays unsupervised for comparison
+
 ## 1.3.0 – 2026-12-02
 
 - **`omdm` command-line tool** (`cli/omdm`, Python 3.8+, no extra packages): list and filter devices, details with

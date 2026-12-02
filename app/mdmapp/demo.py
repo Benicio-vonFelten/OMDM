@@ -117,7 +117,9 @@ def _apple(c, now, row, status="approved", lib=None):
     cap = 512.0 if not ios else 256.0
     info = {"DeviceName": name, "ModelName": model, "Model": code, "ProductName": code, "OSVersion": osv,
             "SerialNumber": serial, "UDID": udid, "DeviceCapacity": cap, "AvailableDeviceCapacity": round(cap * 0.41, 1),
-            "IsSupervised": False, "IsActivationLockEnabled": False, "IsDeviceLocatorServiceEnabled": True,
+            # Anna's iPhone is a supervised company phone (Apple Business Manager): shows Lost Mode, App Store apps ...
+            "IsSupervised": key == "iphone-anna", "IsMDMLostModeEnabled": False if ios else None,
+            "IsActivationLockEnabled": False, "IsDeviceLocatorServiceEnabled": True,
             "WiFiMAC": "02:00:5e:10:" + hashlib.sha256(key.encode()).hexdigest()[:2] + ":01"}
     if ios:
         if key.startswith("iphone"):                     # made-up SIM data (all-zero IMEI)

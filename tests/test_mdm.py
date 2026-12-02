@@ -1583,6 +1583,10 @@ def test_demo_mode_is_read_only(client, monkeypatch):
     assert len(udids) == 12
     for u in udids:
         assert client.get(f"/admin/devices/{u}", headers=outside).status_code == 200
+    anna = client.get(f"/admin/devices/{demo._id('iphone-anna')}", headers=outside).text     # supervised company phone
+    assert 'href="#lostmode"' in anna and "<td>Supervised</td><td>yes</td>" in anna
+    marco = client.get(f"/admin/devices/{demo._id('iphone-marco')}", headers=outside).text
+    assert 'href="#lostmode"' not in marco and "<td>Supervised</td><td>no</td>" in marco
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
 
     def counts():
@@ -1591,7 +1595,8 @@ def test_demo_mode_is_read_only(client, monkeypatch):
                     for t in ("commands", "admins", "config_profiles", "devices", "api_tokens", "audit", "win_queue")]
     before = counts()
     for p in (f"/admin/devices/{udids[0]}/erase", f"/admin/devices/{udids[0]}/lock", "/admin/admins", "/admin/tokens",
-              "/admin/profiles/new", "/admin/enroll", "/admin/bulk", "/admin/apns", "/admin/windows/ddf", "/admin/login"):
+              "/admin/profiles/new", "/admin/enroll", "/admin/bulk", "/admin/apns", "/admin/windows/ddf", "/admin/login",
+              f"/admin/devices/{udids[0]}/lostmode", f"/admin/custom/{udids[0]}", "/admin/store/add", "/admin/store/deploy"):
         r = client.post(p, headers={**outside, "Referer": f"https://demo.example/admin/devices/{udids[0]}"},
                         data={"csrf": csrf, "ack": "1", "username": "x", "role": "admin"}, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == f"/admin/devices/{udids[0]}?m=demo", p
