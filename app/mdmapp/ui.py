@@ -57,7 +57,7 @@ def donut(used, total, r=42):
 
 
 # ---------- map ----------
-def mapview(lat, lon, zoom=8, width=360, height=220):
+def mapview(lat, lon, zoom=8, width=360, height=220, acc=None):
     """Tiles (with SVG positions) around lat/lon and the marker position."""
     try:
         lat, lon = float(lat), float(lon)
@@ -74,13 +74,16 @@ def mapview(lat, lon, zoom=8, width=360, height=220):
         for ty in range(int(top // 256), int((top + height) // 256) + 1):
             if 0 <= ty < n:
                 tiles.append({"z": zoom, "x": tx % n, "y": ty, "px": round(tx * 256 - left), "py": round(ty * 256 - top)})
+    r = None
+    if isinstance(acc, (int, float)) and acc > 0:      # accuracy circle: metres -> pixels at this latitude
+        r = max(8, min(round(acc / (156543.03 * math.cos(math.radians(lat)) / n)), 150))
     return {"tiles": tiles, "mx": round(width / 2), "my": round(height / 2), "w": width, "h": height,
-            "lat": round(lat, 4), "lon": round(lon, 4), "zoom": zoom}
+            "lat": round(lat, 5), "lon": round(lon, 5), "zoom": zoom, "r": r}
 
 
 def tile(z, x, y):
     """PNG bytes of an OpenStreetMap tile, cached 30 days on disk (OSM tile usage policy: cache, identify)."""
-    if not (0 <= z <= 12 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+    if not (0 <= z <= 16 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
         return None
     path = os.path.join(config.get().data_dir, "tiles", str(z), str(x), f"{y}.png")
     try:

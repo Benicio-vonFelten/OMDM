@@ -69,6 +69,31 @@ def lock(message="", phone="", platform="macos"):
     return "DeviceLock", cmd, "Lock"
 
 
+def enable_lost_mode(message="", phone="", footnote=""):
+    # supervised iPhone/iPad only; the device needs a Message or a PhoneNumber
+    cmd = {"RequestType": "EnableLostMode"}
+    if message:
+        cmd["Message"] = message[:200]
+    if phone:
+        cmd["PhoneNumber"] = phone[:40]
+    if footnote:
+        cmd["Footnote"] = footnote[:200]
+    return "EnableLostMode", cmd, "Lost Mode on"
+
+
+def disable_lost_mode():
+    return "DisableLostMode", {"RequestType": "DisableLostMode"}, "Lost Mode off"
+
+
+def play_lost_mode_sound():
+    return "PlayLostModeSound", {"RequestType": "PlayLostModeSound"}, "Play Lost Mode sound"
+
+
+def device_location():
+    # supervised iOS, and the device must be in Lost Mode; the answer carries Latitude/Longitude
+    return "DeviceLocation", {"RequestType": "DeviceLocation"}, "Find device (location)"
+
+
 def erase(platform="macos"):
     if platform == "ios":
         # keep the mobile data plan (eSIM) so the phone can still come online after the wipe

@@ -119,7 +119,7 @@ def _migrate(con):
         con.execute("ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read'")
     have = {r[1] for r in con.execute("PRAGMA table_info(devices)")}
     for col, typ in (("public_ip", "TEXT"), ("ip_seen", "REAL"), ("geo", "TEXT"), ("platform", "TEXT DEFAULT 'macos'"),
-                     ("last_notnow", "REAL"), ("last_ack", "REAL"), ("label", "TEXT")):
+                     ("last_notnow", "REAL"), ("last_ack", "REAL"), ("label", "TEXT"), ("location", "TEXT")):
         if col not in have:
             con.execute(f"ALTER TABLE devices ADD COLUMN {col} {typ}")
 
