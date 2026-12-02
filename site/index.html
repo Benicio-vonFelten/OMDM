@@ -42,7 +42,7 @@
     <div class="feat"><h3>Update status</h3><p>Compares every device with Apple's and Microsoft's official release lists
       and marks missing security updates in red.</p></div>
     <div class="feat"><h3>Lock, restart, wipe</h3><p>Lock a lost laptop, restart a PC, erase a device before it leaves the
-      company - with confirmation and 2FA for the dangerous ones.</p></div>
+      company - with confirmation and 2FA for the dangerous ones. Supervised iPhones: Lost Mode with a map.</p></div>
     <div class="feat"><h3>Profiles &amp; Wi-Fi</h3><p>Passcode rules, all Apple restrictions, Wi-Fi (also 802.1X), VPN, mail,
       certificates, web clips - built in the browser, deployed with one click.</p></div>
     <div class="feat"><h3>Windows Group Policy</h3><p>All 3600+ Windows policies from Microsoft's own definitions, searchable.
@@ -83,7 +83,7 @@ docker compose up -d</code></pre>
   Apple devices need a free push certificate from Apple; Windows PCs need nothing extra.
   Full guide: <a href="https://github.com/Benicio-vonFelten/omdm/blob/main/INSTALL.md" rel="noopener">INSTALL.md</a>.</p>
   <p class="note">Honest limits: without Apple Business Manager, Apple devices are not "supervised", so a few features
-  (forced macOS updates, App Store installs, Lost Mode) aren't available. Windows needs Pro, Enterprise or Education.</p>
+  (forced macOS updates, App Store installs, Lost Mode) aren't available - OMDM shows them only on supervised devices. Windows needs Pro, Enterprise or Education.</p>
 </section>
 
 <footer>

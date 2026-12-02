@@ -14,6 +14,8 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 - Actions: lock, restart, shut down, erase, refresh inventory, unenroll – one device or many at once
 - Windows: lock by blocking sign-in, restart, wipe, cancel queued commands
 - iPhone data roaming and Personal Hotspot on/off, Bluetooth on/off for Macs
+- Supervised iPhones/iPads: Lost Mode with lock-screen message, sound and location on a map; App Store apps with managed app settings (also per device)
+- Custom MDM commands: send any command as a property list (admins, with 2FA)
 
 **Configuration**
 - Profile library with templates: passcode, all of Apple's restrictions, Wi-Fi (incl. WPA2/3 Enterprise), certificates, VPN (IKEv2, WireGuard), mail, Exchange, notifications, web clips, firewall, screen lock, automatic updates, custom `.mobileconfig`
