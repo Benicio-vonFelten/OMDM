@@ -35,7 +35,7 @@ def _wrap(identifier, name, description, content, scope="System", removal_allowe
     }
 
 
-def enrollment_profile(challenge, label):
+def enrollment_profile(challenge, label, mobile=False):
     s = config.get()
     scep_uuid = _uuid()
     scep = {
@@ -61,7 +61,11 @@ def enrollment_profile(challenge, label):
         # macOS devices"). bootstraptoken lets NanoMDM escrow the Mac's bootstrap token (it supports that).
         "ServerCapabilities": ["com.apple.mdm.per-user-connections", "com.apple.mdm.bootstraptoken"],
     }
+    if mobile:      # iOS 16 rejects the Mac-only capabilities / System scope as "Invalid Profile"
+        del mdm["ServerCapabilities"]
     p = _wrap(ENROLL_ID, f"{s.org_name} MDM", f"Device management for {label}"[:200], [scep, mdm])
+    if mobile:
+        del p["PayloadScope"]
     return plistlib.dumps(p, fmt=plistlib.FMT_XML)
 
 
