@@ -140,6 +140,8 @@ def _store_result(c, udid, rt, p, now):
                          WHERE udid=?""",
                       (json.dumps(info), now, _s(q.get("DeviceName"), 120), _s(q.get("OSVersion"), 30),
                        _s(q.get("SerialNumber"), 40), _s(q.get("ModelName") or q.get("Model"), 60), udid))
+            if q.get("IsMDMLostModeEnabled") is False:      # out of Lost Mode: don't keep where the device was
+                c.execute("UPDATE devices SET location=NULL WHERE udid=?", (udid,))
     elif rt == "DeviceLocation":
         try:
             lat, lon = float(p.get("Latitude")), float(p.get("Longitude"))

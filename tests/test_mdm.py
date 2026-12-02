@@ -96,6 +96,14 @@ def login(client):
     return re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
 
 
+def set_info(udid, **values):
+    """Pretend the device reported these DeviceInformation values."""
+    with db.conn() as c:
+        info = db.jload(c.execute("SELECT info FROM devices WHERE udid=?", (udid,)).fetchone()[0], {}) or {}
+        info.update(values)
+        c.execute("UPDATE devices SET info=? WHERE udid=?", (json.dumps(info), udid))
+
+
 def hook(client, event, key=b"hmackey"):
     body = json.dumps(event).encode()
     sig = base64.b64encode(hmac.new(key, body, hashlib.sha256).digest()).decode()
@@ -195,6 +203,15 @@ def test_enrollment_link_is_single_use(client):
     assert mdm["Topic"] == "com.apple.mgmt.External.test" and mdm["ServerURL"] == "https://mdm.example.test/mdm"
     assert client.get(url + "/profile.mobileconfig").status_code == 404       # second download refused
     assert client.get(url).status_code == 404
+    # iPhone/iPad: no Mac-only settings (iOS 16 rejects them). iPads say "Macintosh" - enroll.js adds ?device=ios
+    for ua, q in (("Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X)", ""),
+                  ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15", "?device=ios")):
+        r = client.post("/admin/enroll", headers=LAN, data={"label": "iPad", "csrf": csrf})
+        u = re.search(r"https://mdm\.example\.test(/enroll/[A-Za-z0-9_-]+)", r.text).group(1)
+        assert 'src="/static/enroll.js"' in client.get(u).text
+        mp = plistlib.loads(client.get(u + "/profile.mobileconfig" + q, headers={"User-Agent": ua}).content)
+        mm = [x for x in mp["PayloadContent"] if x["PayloadType"] == "com.apple.mdm"][0]
+        assert "ServerCapabilities" not in mm and "PayloadScope" not in mp
     challenge = scep["PayloadContent"]["Challenge"]
     auth = {"Authorization": "Bearer scepsecret"}
     assert client.post("/internal/scep-verify", content=_csr(challenge), headers={"Authorization": "Bearer x"}).status_code == 401
@@ -483,6 +500,15 @@ def test_iphone(client, monkeypatch):
     client.post(f"/admin/devices/{IPHONE}/lock", headers=LAN, data={"csrf": csrf, "ack": "1", "message": "Lost"})
     cmd = SENT[0][1]["Command"]
     assert cmd["RequestType"] == "DeviceLock" and "PIN" not in cmd and cmd["Message"] == "Lost"
+    with db.conn() as c:                        # put back at the end, so later tests see the iPhone as before
+        orig = tuple(c.execute("SELECT info, last_inventory FROM devices WHERE udid=?", (IPHONE,)).fetchone())
+    # supervision not reported yet: supervised-only buttons are shown, marked "supervised only"
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert "not reported yet" in page and 'href="#lostmode"' in page and page.count("supervised only</span>") >= 3
+    # reported as not supervised: the buttons are gone and the server refuses
+    set_info(IPHONE, IsSupervised=False)
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert 'href="#lostmode"' not in page and "/restart" not in page and "supervised only</span>" not in page
     # Lost Mode: supervised iPhone/iPad only
     SENT.clear()
     r = client.post(f"/admin/devices/{IPHONE}/lostmode", headers=LAN, data={"csrf": csrf, "ack": "1", "message": "Found me?"})
@@ -523,6 +549,21 @@ def test_iphone(client, monkeypatch):
     SENT.clear()
     client.post(f"/admin/devices/{IPHONE}/lostmode-off", headers=LAN, data={"csrf": csrf})
     assert SENT[0][1]["Command"]["RequestType"] == "DisableLostMode"
+    # out of Lost Mode (as the next inventory reports): the stored location is deleted
+    with db.conn() as c:
+        before = tuple(c.execute("SELECT info, last_inventory FROM devices WHERE udid=?", (IPHONE,)).fetchone())
+        cu = c.execute("SELECT uuid FROM commands WHERE udid=? AND request_type='DeviceInformation' ORDER BY created DESC",
+                       (IPHONE,)).fetchone()[0]
+    hook(client, {"topic": "mdm.Connect", "acknowledge_event": {"udid": IPHONE, "status": "Acknowledged", "command_uuid": cu,
+                  "raw_payload": base64.b64encode(plistlib.dumps({"Status": "Acknowledged", "CommandUUID": cu, "QueryResponses":
+                  {"IsSupervised": True, "IsMDMLostModeEnabled": False, "DeviceName": "Ben iPhone"}})).decode()}})
+    with db.conn() as c:
+        assert c.execute("SELECT location FROM devices WHERE udid=?", (IPHONE,)).fetchone()[0] is None
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert 'href="#lostmode"' in page and "supervised only</span>" not in page and "Disable Lost Mode" not in page
+    with db.conn() as c:                        # the rest of the tests expect the unsupervised iPhone from before
+        c.execute("UPDATE devices SET info=?, last_inventory=? WHERE udid=?", (*before, IPHONE))
+    set_info(IPHONE, IsSupervised=False, IsMDMLostModeEnabled=False)
     # restart needs supervision; Mac package refused
     SENT.clear()
     r = client.post(f"/admin/devices/{IPHONE}/restart", headers=LAN, data={"csrf": csrf})
@@ -565,6 +606,24 @@ def test_iphone(client, monkeypatch):
     assert "Approve this iPhone" in pend and "Approve this Mac" not in pend
     assert client.get(f"/admin/devices/{IPHONE}/inventory", headers=LAN).status_code == 200
     assert client.get("/admin/packages", headers=LAN).status_code == 200
+    # App Store apps: iPhone/iPad only (free apps from the user's Apple Account need PurchaseMethod 0, iOS only)
+    with db.conn() as c:
+        c.execute("UPDATE devices SET status='approved' WHERE udid=?", (IPHONE,))
+        c.execute("INSERT INTO store_apps (name, itunes_id, bundle_id, created) VALUES ('Test App', 123456789, 'com.example.t', 0)")
+        sid = c.execute("SELECT id FROM store_apps WHERE itunes_id=123456789").fetchone()[0]
+    SENT.clear()
+    client.post(f"/admin/devices/{IPHONE}/storeinstall", headers=LAN, data={"csrf": csrf, "store_app": str(sid)})
+    assert SENT[0][1]["Command"]["RequestType"] == "InstallApplication" and SENT[0][1]["Command"]["iTunesStoreID"] == 123456789
+    SENT.clear()
+    r = client.post(f"/admin/devices/{UDID}/storeinstall", headers=LAN, data={"csrf": csrf, "store_app": str(sid)})
+    assert "iPhone/iPad" in r.text and not SENT
+    assert "Test App" not in client.get(f"/admin/devices/{UDID}", headers=LAN).text
+    store = client.get("/admin/store", headers=LAN).text
+    assert IPHONE in store and UDID not in store                       # only iPhones/iPads to pick from
+    client.post(f"/admin/store/{sid}/delete", headers=LAN, data={"csrf": csrf})
+    with db.conn() as c:
+        assert not c.execute("SELECT 1 FROM store_overrides WHERE app_id=?", (sid,)).fetchone()
+        c.execute("UPDATE devices SET info=?, last_inventory=?, status='pending' WHERE udid=?", (*orig, IPHONE))
 
 
 # ---------- passkeys: a tiny software authenticator (like Touch ID, but in Python) ----------
@@ -1384,7 +1443,7 @@ def test_api_actions_and_cli(client, tmp_path):
     # switches: data roaming / hotspot (iPhone with SIM), Bluetooth (Mac; supervised iPhone)
     phone, pad = "CLI-IPHONE-0001", "CLI-IPAD-0001"
     _add_dev(phone, "ios", "cli-phone", info={"IMEI": "00 000000 000000 0", "DataRoamingEnabled": True,
-                                              "PersonalHotspotEnabled": False})
+                                              "PersonalHotspotEnabled": False, "IsSupervised": False})
     _add_dev(pad, "ios", "cli-pad", info={})
     SENT.clear()
     r = client.post(f"/api/v1/devices/{phone}/actions/roaming-off", headers=act)

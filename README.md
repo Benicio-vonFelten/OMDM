@@ -83,7 +83,8 @@ Command-line tool for scripts and power users: **[cli/README.md](cli/README.md)*
 
 ## Limits – honestly
 
-- Without Apple Business Manager, Apple devices are not *supervised*: some features (forced OS updates on Macs, App Store app installs, restarting iPhones, Lost Mode) need supervision and are not available.
+- Without Apple Business Manager, Apple devices are not *supervised*: some features (forced OS updates on Macs, restarting iPhones, Lost Mode and device location, switching Bluetooth on iPhones) need supervision. The device page shows them only for supervised devices (and marks them "supervised only" while a device hasn't reported it yet).
+- App Store apps: free apps can be installed on iPhones/iPads from the user's own Apple Account (the user confirms on the device). Paid apps and Mac App Store apps need Apple Business (Apps and Books), which OMDM doesn't connect to.
 - Windows needs Pro, Enterprise or Education (Home can't be managed by any MDM). Windows has no native remote lock yet; OMDM blocks sign-in and restarts instead.
 - Windows PCs check in on a schedule (default every 5 minutes) instead of push.
 

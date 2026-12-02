@@ -7,7 +7,8 @@
 {% block body %}
 {% set info = d.info|jl or {} %}{% set sec = d.security|jl or {} %}
 {% set apps = d.apps|jl or [] %}{% set profs = d.profiles|jl or [] %}
-{% set ios = d.platform == 'ios' %}{% set osname = 'iOS' if ios else 'macOS' %}{% set sup = info.IsSupervised %}
+{% set ios = d.platform == 'ios' %}{% set osname = 'iOS' if ios else 'macOS' %}{% set sup = info.IsSupervised %}{% set sup_known = info.IsSupervised is defined and info.IsSupervised is not none %}{% set can_sup = sup or not sup_known %}
+{% macro suponly() %}{% if not sup_known %} <span class="pill supo" title="Works only on supervised devices (Apple Business Manager). This device hasn't reported yet whether it is supervised.">supervised only</span>{% endif %}{% endmacro %}
 {% set g = d.geo|jl or {} %}{% set o = osstatus(d) %}
 {% set kind = (('iPad' if (d.model or '').startswith('iPad') else 'iPhone') if ios else 'Mac') %}
 <section class="card"><div class="devtop"><div class="devinfo">
@@ -83,7 +84,7 @@
 <tr><td>System Integrity Protection</td><td>{{ 'on' if info.SystemIntegrityProtectionEnabled else ('off' if info else '-') }}</td></tr>
 {% endif %}
 <tr><td>Activation Lock</td><td>{{ 'on' if info.IsActivationLockEnabled else ('off' if info else '-') }}</td></tr>
-<tr><td>Supervised</td><td>{{ 'yes' if sup else 'no' }}</td></tr>
+<tr><td>Supervised</td><td>{{ ('yes' if sup else 'no') if sup_known else 'not reported yet' }}</td></tr>
 <tr><td>Enrolled</td><td>{{ d.enrolled_at|ts }}</td></tr>
 <tr><td>Last inventory</td><td>{{ d.last_inventory|ts }}</td></tr>
 <tr><td>UDID</td><td><code>{{ d.udid }}</code></td></tr>
@@ -91,17 +92,18 @@
 
 {% if d.status == 'approved' %}
 <section class="card"><h2>Actions</h2>
-{% if ios and not sup %}<p class="note">Restart, shut down, Lost Mode/location and forced updates need a supervised iPhone/iPad (Apple Business Manager).</p>
+{% if ios and not can_sup %}<p class="note">This {{ kind }} is not supervised: restart, shut down, Lost Mode and location are not available (they need Apple Business Manager).</p>
 {% else %}<div class="row">
-<form method="post" action="/admin/devices/{{ d.udid }}/restart">{{ csrf() }}<input type="hidden" name="notify" value="1"><button>Restart{% if not ios %} (ask user){% endif %}</button></form>
-<form method="post" action="/admin/devices/{{ d.udid }}/shutdown">{{ csrf() }}<button>Shut down</button></form>
+<form method="post" action="/admin/devices/{{ d.udid }}/restart">{{ csrf() }}<input type="hidden" name="notify" value="1"><button>Restart{% if not ios %} (ask user){% endif %}</button>{% if ios %}{{ suponly() }}{% endif %}</form>
+<form method="post" action="/admin/devices/{{ d.udid }}/shutdown">{{ csrf() }}<button>Shut down</button>{% if ios %}{{ suponly() }}{% endif %}</form>
 {% if ios %}{% if info.IsMDMLostModeEnabled %}<form method="post" action="/admin/devices/{{ d.udid }}/lostmode-off">{{ csrf() }}<button class="warn">Disable Lost Mode</button></form>
 <form method="post" action="/admin/devices/{{ d.udid }}/lostmode-sound">{{ csrf() }}<button>Play Lost Mode sound</button></form>
 <a class="button" href="#location">Find device</a>
-{% else %}<a class="button warn" href="#lostmode">Lost Mode</a>{% endif %}{% endif %}
+{% else %}<span><a class="button warn" href="#lostmode">Lost Mode</a>{{ suponly() }}</span>{% endif %}{% endif %}
 {% if not ios %}<form method="post" action="/admin/devices/{{ d.udid }}/autoupdate">{{ csrf() }}<button>Turn on automatic updates</button></form>{% endif %}
-</div>{% if not ios %}<p class="note">Forcing a macOS update needs a supervised Mac (Apple Business Manager). "Automatic updates" makes the Mac install updates by itself.</p>{% endif %}{% endif %}
-{% if ios and sup and not info.IsMDMLostModeEnabled %}<div class="modal" id="lostmode"><div class="box"><h2>Lost Mode for {{ d|dname }}</h2>
+</div>{% if ios and not sup_known %}<p class="note">This {{ kind }} hasn't reported yet whether it is supervised. Buttons marked "supervised only" are refused by the device if it isn't - "Refresh inventory" asks it again.</p>{% endif %}
+{% if not ios %}<p class="note">"Automatic updates" makes the Mac install updates by itself. Forcing an update at a set time needs a supervised Mac (Apple Business Manager) and is not offered here.</p>{% endif %}{% endif %}
+{% if ios and can_sup and not info.IsMDMLostModeEnabled %}<div class="modal" id="lostmode"><div class="box"><h2>Lost Mode for {{ d|dname }}</h2>
 <form method="post" action="/admin/devices/{{ d.udid }}/lostmode">{{ csrf() }}
 <label>Message on the lock screen<input name="message" maxlength="200"></label>
 <label>Phone number<input name="phone" maxlength="40"></label>
@@ -109,7 +111,7 @@
 <label class="inline-label"><input type="checkbox" name="ack" value="1" required> Lock the device and track it in Lost Mode</label>
 <p class="note">Needs a message or a phone number. The device locks and cannot be used until you disable Lost Mode here. Once it is on, you can play a sound to find it.</p>
 <div class="row"><button class="warn">Enable Lost Mode</button><a class="button grey" href="#">Cancel</a></div></form></div></div>{% endif %}
-{% if ios and sup and info.IsMDMLostModeEnabled %}{% set loc = d.location|jl %}{% set lm = mapview(loc.lat, loc.lon, 15, 420, 300, loc.acc) if loc else none %}
+{% if ios and can_sup and info.IsMDMLostModeEnabled %}{% set loc = d.location|jl %}{% set lm = mapview(loc.lat, loc.lon, 15, 420, 300, loc.acc) if loc else none %}
 <div class="modal" id="location"><div class="box"><h2>Location of {{ d|dname }}</h2>
 {% if lm %}<svg class="map" viewBox="0 0 {{ lm.w }} {{ lm.h }}" role="img" aria-label="device location">
 {% for t in lm.tiles %}<image href="/admin/tile/{{ t.z }}/{{ t.x }}/{{ t.y }}.png" x="{{ t.px }}" y="{{ t.py }}" width="256" height="256"/>{% endfor %}
@@ -130,12 +132,12 @@ Received {{ loc.at|ago }} - <a href="https://www.openstreetmap.org/?mlat={{ lm.l
 <tr><td>Data roaming</td><td>{{ state(info.DataRoamingEnabled) }} {{ toggle("roaming", info.DataRoamingEnabled) }}</td></tr>
 <tr><td>Personal Hotspot</td><td>{{ state(info.PersonalHotspotEnabled) }} {{ toggle("hotspot", info.PersonalHotspotEnabled) }}</td></tr>
 {% endif %}
-{% if not ios or sup %}<tr><td>Bluetooth</td><td>{% if bt %}<b>{{ 'on' if bt.on else 'off' }}</b> <span class="note">last set by OMDM {{ bt.when|ago }}{% if bt.status != 'Acknowledged' %} - {{ bt.status }}{% endif %}</span>{% else %}<span class="note">unknown (Apple doesn't report it)</span>{% endif %}
+{% if not ios or can_sup %}<tr><td>Bluetooth{% if ios %}{{ suponly() }}{% endif %}</td><td>{% if bt %}<b>{{ 'on' if bt.on else 'off' }}</b> <span class="note">last set by OMDM {{ bt.when|ago }}{% if bt.status != 'Acknowledged' %} - {{ bt.status }}{% endif %}</span>{% else %}<span class="note">unknown (Apple doesn't report it)</span>{% endif %}
 {% if sess.role != "viewer" %}<form method="post" action="/admin/devices/{{ d.udid }}/bluetooth-on" class="inline">{{ csrf() }}<button class="small">Turn on</button></form>
 <form method="post" action="/admin/devices/{{ d.udid }}/bluetooth-off" class="inline">{{ csrf() }}<button class="small">Turn off</button></form>{% endif %}</td></tr>{% endif %}
 </table>
 {% if ios and not cellular %}<p class="note">No SIM card reported - data roaming and Personal Hotspot don't apply.</p>{% endif %}
-{% if ios and not sup %}<p class="note">Bluetooth can only be switched on supervised iPhones/iPads. Apple has no command to turn Wi-Fi or mobile data off.</p>{% endif %}
+{% if ios and not can_sup %}<p class="note">Bluetooth can only be switched on supervised iPhones/iPads. Apple has no command to turn Wi-Fi or mobile data off.</p>{% endif %}
 {% if not ios %}<p class="note">Apple doesn't report whether Bluetooth is on - OMDM shows what it last set. The user can still change it on the Mac.</p>{% endif %}
 </section>
 
@@ -146,13 +148,13 @@ Received {{ loc.at|ago }} - <a href="https://www.openstreetmap.org/?mlat={{ lm.l
 </section>
 
 <section class="card"><h2>Software</h2>
-{% if sapps %}<h3>App Store apps</h3>
+{% if ios and sapps %}<h3>App Store apps</h3>
 {% for a in sapps %}<form method="post" action="/admin/devices/{{ d.udid }}/storeinstall" class="storedev">{{ csrf() }}<input type="hidden" name="store_app" value="{{ a.id }}">
-<b>{{ a.name }}</b>{% if a.custom %} <span class="pill">custom values for this device</span>{% endif %}{% for it in a.pd %}<label>{{ it.k }} <span class="note">(this device)</span><input name="ov:{{ it.k }}" value="{{ it.cur or (it.v if sess.role == 'admin' else '') }}" placeholder="default"></label>{% endfor %}
+<b>{{ a.name }}</b>{% if a.custom %} <span class="pill">custom values for this device</span>{% endif %}{% if sess.role == 'admin' %}{% for it in a.pd %}<label>{{ it.k }} <span class="note">(this device)</span><input name="ov:{{ it.k }}" value="{{ it.cur or it.v }}" placeholder="default"></label>{% endfor %}{% endif %}
 <div class="row"><button>Install</button>{% if a.has_cfg %}<button formaction="/admin/devices/{{ d.udid }}/storesettings" class="grey">Send settings only</button>{% endif %}{% if a.custom %}<button formaction="/admin/devices/{{ d.udid }}/storerestore" class="warn" title="Forget this device's custom values and send the app's default settings">Restore defaults</button>{% endif %}</div></form>
 {% endfor %}
 <p class="note">Apps and their settings are managed on the <a href="/admin/store">App Store</a> page. Fields shown here are the settings marked "per device"; leave one empty to use its default.</p>
-{% else %}<p class="note">Add apps on the <a href="/admin/store">App Store</a> page - then you can install them here.</p>{% endif %}
+{% elif ios %}<p class="note">Add apps on the <a href="/admin/store">App Store</a> page - then you can install them here.</p>{% endif %}
 {% if ios %}
 {% elif pkgs %}<h3>Mac package</h3><form method="post" action="/admin/devices/{{ d.udid }}/install" class="row">{{ csrf() }}
 <select name="package">{% for p in pkgs %}<option value="{{ p.id }}">{{ p.name }} {{ p.version }}</option>{% endfor %}</select><button>Install</button></form>

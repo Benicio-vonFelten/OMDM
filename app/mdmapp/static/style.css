@@ -75,3 +75,4 @@ details.storeapp[open]>summary{margin-bottom:10px}details.storeapp h3{margin:16p
 .approw>input[type=checkbox]{margin-top:4px}.approw details.storeapp{border:0;padding:0;flex:1}
 form.storedev{border-top:1px solid #e2e5eb;padding:8px 0}
 table.cfg th:nth-child(1){width:26%}table.cfg th:nth-child(2){width:110px}table.cfg th:nth-child(4){width:110px}table.cfg th:nth-child(5){width:50px}
+.pill.supo{background:#fff4e0;color:#8a5a00;border:1px solid #e8c88a;font-size:11px;margin-left:4px;white-space:nowrap}

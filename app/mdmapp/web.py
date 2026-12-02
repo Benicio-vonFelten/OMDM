@@ -303,7 +303,9 @@ def enroll_profile(request: Request, token: str):
             raise HTTPException(404)
         label = row["label"]
     ua = request.headers.get("user-agent", "")
-    data = profiles.enrollment_profile(challenge, label, mobile=("iPhone" in ua or "iPad" in ua))
+    # iPadOS Safari says "Macintosh" (desktop site) - the enrollment page adds ?device=ios on touch devices
+    mobile = any(x in ua for x in ("iPhone", "iPad", "iPod")) or request.query_params.get("device") == "ios"
+    data = profiles.enrollment_profile(challenge, label, mobile=mobile)
     return Response(data, media_type="application/x-apple-aspen-config",
                     headers={"Content-Disposition": 'attachment; filename="enroll.mobileconfig"'})
 
@@ -790,7 +792,10 @@ class Unsupported(ActionError):
 
 
 def _supervised(d):
-    return bool((db.jload(d["info"], {}) or {}).get("IsSupervised"))
+    """True / False as the device reported it, None if it hasn't reported yet (then supervised-only commands are
+    still sent - the device itself refuses them if it isn't supervised)."""
+    v = (db.jload(d["info"], {}) or {}).get("IsSupervised")
+    return None if v is None else bool(v)
 
 
 TOGGLES = {"roaming-on": ("DataRoaming", True), "roaming-off": ("DataRoaming", False),
@@ -815,13 +820,13 @@ def build_items(action, form, d):
     plat = d["platform"] or "macos"
     if action == "refresh":
         return commands.inventory(plat), None, False
-    if action in ("restart", "shutdown") and plat == "ios" and not _supervised(d):
+    if action in ("restart", "shutdown") and plat == "ios" and _supervised(d) is False:
         raise Unsupported("iPhones/iPads can only be restarted or shut down when supervised (Apple Business Manager)")
     if action in TOGGLES:
         item, on = TOGGLES[action]
         if item in ("DataRoaming", "PersonalHotspot") and (plat != "ios" or not has_cellular(d)):
             raise Unsupported("only for iPhones/iPads with a SIM")
-        if item == "Bluetooth" and plat == "ios" and not _supervised(d):
+        if item == "Bluetooth" and plat == "ios" and _supervised(d) is False:
             raise Unsupported("Apple only allows switching Bluetooth on supervised iPhones/iPads")
         if item == "Bluetooth" and plat not in ("ios", "macos"):
             raise Unsupported("not available")
@@ -837,7 +842,7 @@ def build_items(action, form, d):
         cmd = commands.lock(str(form.get("message", ""))[:200], str(form.get("phone", ""))[:40], plat)
         return [cmd], ("PIN" if plat == "macos" else None), True
     if action in ("lostmode", "lostmode-off", "lostmode-sound", "locate"):
-        if plat != "ios" or not _supervised(d):
+        if plat != "ios" or _supervised(d) is False:
             raise Unsupported("Lost Mode needs a supervised iPhone/iPad (Apple Business Manager)")
         if action == "lostmode-off":
             return [commands.disable_lost_mode(), commands.device_information(plat)], None, True
@@ -898,8 +903,9 @@ def build_items(action, form, d):
         url = f"{config.get().base_url}/pkg/{pkg['url_token']}/{pkg['filename']}"
         return [commands.install_package(pkg, url)], None, True
     if action in ("storeinstall", "storesettings", "storerestore"):
-        if plat == "windows":
-            raise Unsupported("App Store apps are for iPhone, iPad and Mac")
+        if plat != "ios":
+            # PurchaseMethod 0 (free app, the user's Apple Account) exists only on iOS; Macs need Apps and Books
+            raise Unsupported("App Store apps can only be installed on iPhone/iPad (Macs need Apple Business - Apps and Books)")
         try:
             aid = int(form.get("store_app", "0"))
         except ValueError:
@@ -1043,6 +1049,9 @@ def _device_action(request, sess, ip, form, udid, action, upload):
             return _device_error(request, sess, udid, str(e))
         items, kind, need = [commands.install_profile(upload, f"Profile: {name}")], None, True
     else:
+        if action.startswith("store") and sess.get("role") != "admin":
+            # per-device app values can hold secrets (like the app's settings): only admins see and change them
+            form = {k: v for k, v in form.items() if not k.startswith("ov:")}
         try:
             items, kind, need = build_items(action, form, d)
         except ActionError as e:
@@ -1086,8 +1095,7 @@ def _device_error(request, sess, udid, error):
 BULK_ACTIONS = {"refresh": "Refresh inventory", "lock": "Lock", "restart": "Restart", "shutdown": "Shut down",
                 "autoupdate": "Turn on automatic updates", "install": "Install Mac package",
                 "wifi": "Add Wi-Fi network",
-                "libprofile": "Install configuration profile",
-                "storeinstall": "Install App Store app", "storesettings": "Send app settings"}
+                "libprofile": "Install configuration profile"}       # App Store apps: several devices at once on /admin/store
 
 
 @app.post("/admin/bulk")

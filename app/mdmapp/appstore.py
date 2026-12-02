@@ -48,8 +48,8 @@ def store_page(request: Request):
     ip, sess = admin_ctx(request)
     with db.conn() as c:
         rows = c.execute("SELECT * FROM store_apps ORDER BY name").fetchall()
-        devs = c.execute("""SELECT * FROM devices WHERE status='approved' AND COALESCE(platform,'macos')!='windows'
-                            ORDER BY name""").fetchall()
+        devs = c.execute("""SELECT * FROM devices WHERE status='approved' AND platform='ios'
+                            ORDER BY name""").fetchall()        # iPhone/iPad only (see build_items)
     with db.conn() as c:
         recent = c.execute("""SELECT c.*, d.name AS dname, d.serial FROM commands c LEFT JOIN devices d ON d.udid=c.udid
                               WHERE c.request_type IN ('InstallApplication','Settings','RemoveApplication')
@@ -148,5 +148,6 @@ async def store_delete(request: Request, rid: int):
         if not row:
             raise HTTPException(404)
         c.execute("DELETE FROM store_apps WHERE id=?", (rid,))
+        c.execute("DELETE FROM store_overrides WHERE app_id=?", (rid,))
     db.audit(sess["username"], ip, "store-delete", row["name"])
     return back("/admin/store", "deleted")
