@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 – unreleased
+## 1.3.0 – 2026-12-02
 
 - **`omdm` command-line tool** (`cli/omdm`, Python 3.8+, no extra packages): list and filter devices, details with
   recent commands, app inventory, refresh / lock / restart / shut down / Windows unlock and cancel
@@ -12,10 +12,11 @@
 - Fix: the API reported Windows PCs with BitLocker as not encrypted
 - **Lost Mode** for supervised iPhones/iPads: lock-screen message and phone number, play a sound, and show the
   device's location on a map while it is in Lost Mode; the location is deleted when Lost Mode ends (#4, thanks @si458)
-- **App Store page**: install free App Store apps on iPhones/iPads (the user confirms on the device), with managed
-  app settings – also per device – sent with the install or on their own (#2, thanks @si458)
+- **App Store page** for supervised iPhones/iPads: install App Store apps with managed app settings – also per
+  device – sent with the install or on their own (#2, thanks @si458). Unsupervised devices are not offered:
+  Apple refuses the install there (ASDServerErrorDomain 9610 "NotSupported")
 - **Custom MDM commands**: admins can send any MDM command as a property list, each one with a fresh 2FA code (#2)
-- Supervised-only actions (restart/shut down an iPhone, Lost Mode, Bluetooth) appear only on supervised devices,
+- Supervised-only actions (restart/shut down an iPhone, Lost Mode, Bluetooth, App Store apps) appear only on supervised devices,
   and are marked "supervised only" while a device hasn't reported it yet
 - Fix: iPhones and iPads on iOS 16 refused the enrollment profile as invalid – they now get one without the
   Mac-only settings; iPads that ask for the desktop site are recognised too (#3, thanks @si458)
