@@ -9,12 +9,12 @@ LEVEL = {"viewer": 0, "helpdesk": 1, "admin": 2}
 
 # actions on a device (also used for /admin/bulk) that helpdesk may do
 HELPDESK_DEVICE_ACTIONS = {"refresh", "lock", "unlock", "cancel", "restart", "shutdown", "approve", "install", "libprofile",
-                           "wifi", "autoupdate"}
+                           "wifi", "autoupdate", "storeinstall", "storesettings", "storerestore"}
 
 _SELF = [r"/admin/logout", r"/admin/passkeys/options", r"/admin/passkeys/register",
          r"/admin/passkeys/\d+/delete", r"/admin/passkeys/only"]          # own account: every role
 _HELPDESK = [r"/admin/label/[^/]+", r"/admin/enroll", r"/admin/enroll/\d+/revoke",
-             r"/admin/profiles/choose", r"/admin/profiles/deploy"]
+             r"/admin/profiles/choose", r"/admin/profiles/deploy", r"/admin/store/deploy"]
 
 
 def _match(path, pats):

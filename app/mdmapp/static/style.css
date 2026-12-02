@@ -67,3 +67,11 @@ header input.navtoggle:focus-visible+.navbtn{outline:2px solid #fff}header input
 .navmenu a,.navmenu button.link{display:block;padding:9px 4px;text-align:left}header .navmenu .navright{margin-left:0}.navmenu form{display:block}.tabs{overflow-x:auto;white-space:nowrap}}
 @media (max-width:640px){main{margin:12px auto;padding:0 10px}.card{padding:14px}.narrow{margin:24px auto}h1{font-size:20px}
 dl.grid{grid-template-columns:auto 1fr}th{white-space:nowrap}input,select,textarea{font-size:16px}.facts{gap:10px 20px}}
+.devpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:2px 16px;margin:6px 0}
+table.cfg{width:100%;margin:8px 0}table.cfg input,table.cfg select{max-width:none}
+details.storeapp{border-top:1px solid #e2e5eb;padding:10px 0;margin:0}details.storeapp:first-of-type{border-top:0}
+details.storeapp[open]>summary{margin-bottom:10px}details.storeapp h3{margin:16px 0 4px;font-size:15px}
+.approw{display:flex;gap:10px;align-items:flex-start;border-top:1px solid #e2e5eb;padding:10px 0}.approw:first-of-type{border-top:0}
+.approw>input[type=checkbox]{margin-top:4px}.approw details.storeapp{border:0;padding:0;flex:1}
+form.storedev{border-top:1px solid #e2e5eb;padding:8px 0}
+table.cfg th:nth-child(1){width:26%}table.cfg th:nth-child(2){width:110px}table.cfg th:nth-child(4){width:110px}table.cfg th:nth-child(5){width:50px}

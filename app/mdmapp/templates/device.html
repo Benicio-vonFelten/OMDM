@@ -105,8 +105,15 @@
 </section>
 
 <section class="card"><h2>Software</h2>
-{% if ios %}<p class="note">Installing apps on iPhone/iPad needs Apple Business (Apps and Books) - not connected.</p>
-{% elif pkgs %}<form method="post" action="/admin/devices/{{ d.udid }}/install" class="row">{{ csrf() }}
+{% if sapps %}<h3>App Store apps</h3>
+{% for a in sapps %}<form method="post" action="/admin/devices/{{ d.udid }}/storeinstall" class="storedev">{{ csrf() }}<input type="hidden" name="store_app" value="{{ a.id }}">
+<b>{{ a.name }}</b>{% if a.custom %} <span class="pill">custom values for this device</span>{% endif %}{% for it in a.pd %}<label>{{ it.k }} <span class="note">(this device)</span><input name="ov:{{ it.k }}" value="{{ it.cur or (it.v if sess.role == 'admin' else '') }}" placeholder="default"></label>{% endfor %}
+<div class="row"><button>Install</button>{% if a.has_cfg %}<button formaction="/admin/devices/{{ d.udid }}/storesettings" class="grey">Send settings only</button>{% endif %}{% if a.custom %}<button formaction="/admin/devices/{{ d.udid }}/storerestore" class="warn" title="Forget this device's custom values and send the app's default settings">Restore defaults</button>{% endif %}</div></form>
+{% endfor %}
+<p class="note">Apps and their settings are managed on the <a href="/admin/store">App Store</a> page. Fields shown here are the settings marked "per device"; leave one empty to use its default.</p>
+{% else %}<p class="note">Add apps on the <a href="/admin/store">App Store</a> page - then you can install them here.</p>{% endif %}
+{% if ios %}
+{% elif pkgs %}<h3>Mac package</h3><form method="post" action="/admin/devices/{{ d.udid }}/install" class="row">{{ csrf() }}
 <select name="package">{% for p in pkgs %}<option value="{{ p.id }}">{{ p.name }} {{ p.version }}</option>{% endfor %}</select><button>Install</button></form>
 {% else %}<p>Upload packages under <a href="/admin/packages">Packages</a> first.</p>{% endif %}
 <h3>Configuration profile</h3>
@@ -116,6 +123,16 @@
 <form method="post" action="/admin/devices/{{ d.udid }}/profile-upload" enctype="multipart/form-data" class="row">{{ csrf() }}
 <input type="file" name="file" accept=".mobileconfig" required><button>Install profile</button></form>
 <p class="note">Unsigned .mobileconfig (e.g. from iMazing Profile Editor). Profiles with another MDM are refused.</p></section>
+{% endif %}
+
+{% if d.status == 'approved' and sess.role == 'admin' %}<section class="card"><details><summary><h2 class="inline">Custom command</h2></summary>
+<p class="note">Paste a full MDM command plist or just the <code>Command</code> dict. A fresh CommandUUID is always added for you. The result shows up in the command list below.</p>
+<form method="post" action="/admin/custom/{{ d.udid }}" enctype="multipart/form-data">{{ csrf() }}
+<label>Property list (XML)<textarea name="plist" rows="14" spellcheck="false" placeholder="&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?&gt;&#10;&lt;plist version=&quot;1.0&quot;&gt;&lt;dict&gt;&#10;  &lt;key&gt;Command&lt;/key&gt;&lt;dict&gt;&#10;    &lt;key&gt;RequestType&lt;/key&gt;&lt;string&gt;ProfileList&lt;/string&gt;&#10;  &lt;/dict&gt;&#10;&lt;/dict&gt;&lt;/plist&gt;"></textarea></label>
+<label>…or a .plist / .xml file<input type="file" name="file" accept=".plist,.xml"></label>
+<label>2FA code<input name="code" inputmode="numeric" required autocomplete="off"></label>
+<button class="warn">Send command</button></form>
+<p class="note">Anything the MDM protocol allows can be sent here, including wipes - double-check it.</p></details></section>
 {% endif %}
 
 <section class="card"><h2>Profiles on this Mac ({{ profs|length }})</h2><table>
@@ -134,7 +151,8 @@
 <section class="card"><h2>Commands</h2><table><tr><th>Sent</th><th>By</th><th>Command</th><th>Status</th><th>Info</th></tr>
 {% for c in cmds %}<tr><td>{{ c.created|ts }}</td><td>{{ c.created_by }}</td><td>{{ c.summary }}</td>
 <td><span class="st {{ c.status }}">{{ c.status }}</span></td>
-<td>{% if c.secret %}PIN <code class="sel">{{ c.secret }}</code> {% endif %}{{ c.error or '' }}</td></tr>{% endfor %}
+<td>{% if c.secret %}PIN <code class="sel">{{ c.secret }}</code> {% endif %}{{ c.error or '' }}
+{% if c.payload_enc and sess.role == 'admin' %}<details><summary class="note">Show command</summary><pre class="sel">{{ cmd_payload(c) }}</pre></details>{% endif %}</td></tr>{% endfor %}
 </table></section>
 
 {% if sess.role == "admin" %}<section class="card danger-zone"><h2>Danger zone</h2>

@@ -69,7 +69,9 @@ templates.env.globals["osstatus"] = _osstatus
 templates.env.globals["online"] = ui.online
 templates.env.globals["project_author"] = config.PROJECT_AUTHOR
 templates.env.globals["project_url"] = config.PROJECT_URL
+templates.env.globals["cmd_payload"] = lambda row: secretbox.open_(row["payload_enc"]) if row["payload_enc"] else ""
 templates.env.globals["omdm_version"] = config.VERSION
+templates.env.globals["asset_v"] = lambda f: int(os.path.getmtime(os.path.join(HERE, "static", f)))   # cache-buster for /static files
 templates.env.globals["demo_mode"] = demo.enabled
 templates.env.filters["dname"] = lambda d: (d["label"] if "label" in d.keys() and d["label"] else None) or d["name"] or d["serial"] or d["udid"]
 templates.env.globals["devstate"] = ui.state
@@ -80,12 +82,17 @@ templates.env.filters["byname"] = lambda xs: sorted((x for x in xs if isinstance
                                                     key=lambda x: str(x.get("name") or "").lower())
 
 
-def enqueue(udid, request_type, cmd, summary, admin, secret=None):
+KEEP_PAYLOAD = {"InstallApplication", "Settings"}       # + every custom command: kept (encrypted) so the UI can show what was sent
+
+
+def enqueue(udid, request_type, cmd, summary, admin, secret=None, keep=False):
     """Store first, then hand to NanoMDM (so a fast answer from the Mac always finds the row)."""
     cid, plist = commands.to_plist(cmd)
     with db.conn() as c:
-        c.execute("""INSERT INTO commands (uuid, udid, request_type, summary, secret, created_by, created)
-                     VALUES (?,?,?,?,?,?,?)""", (cid, udid, request_type, summary, secret, admin, time.time()))
+        c.execute("""INSERT INTO commands (uuid, udid, request_type, summary, secret, created_by, created, payload_enc)
+                     VALUES (?,?,?,?,?,?,?,?)""",
+                  (cid, udid, request_type, summary, secret, admin, time.time(),
+                   secretbox.seal(plist.decode()) if keep or request_type in KEEP_PAYLOAD else None))
     try:
         push_err = nanomdm.enqueue(udid, plist)
     except nanomdm.NanoError as e:
@@ -696,12 +703,26 @@ def _device(c, udid):
     return row
 
 
+def _sapps_pd(c, udid):
+    """App Store apps for the device page, each with its "per device" settings (defaults) to fill in on deploy."""
+    out = []
+    for r in c.execute("SELECT * FROM store_apps ORDER BY name").fetchall():
+        try:
+            pd = [it for it in store_items(r) if it.get("pd")]
+        except ValueError:
+            pd = []
+        ov = get_overrides(udid, r["id"]) if pd else {}
+        out.append({"id": r["id"], "name": r["name"], "has_cfg": bool(r["config_enc"]), "custom": bool(ov),
+                    "pd": [dict(it, cur=ov.get(it["k"], "")) for it in pd]})
+    return out
+
+
 def _device_ctx(c, udid):
     return dict(d=_device(c, udid),
                 cmds=c.execute("SELECT * FROM commands WHERE udid=? ORDER BY created DESC LIMIT 50", (udid,)).fetchall(),
                 pkgs=c.execute("SELECT id, name, version FROM packages ORDER BY name").fetchall(),
                 nets=c.execute("SELECT id, name, ssid FROM wifi_networks ORDER BY name").fetchall(),
-                sapps=c.execute("SELECT id, name FROM store_apps ORDER BY name").fetchall(),
+                sapps=_sapps_pd(c, udid),
                 libprofs=c.execute("SELECT id, name, platform FROM config_profiles ORDER BY name").fetchall(),
                 history=c.execute("SELECT * FROM audit WHERE target=? ORDER BY id DESC LIMIT 50", (udid,)).fetchall(),
                 enroll_id=profiles.ENROLL_ID)
@@ -829,6 +850,38 @@ def build_items(action, form, d):
             raise ActionError("choose a package")
         url = f"{config.get().base_url}/pkg/{pkg['url_token']}/{pkg['filename']}"
         return [commands.install_package(pkg, url)], None, True
+    if action in ("storeinstall", "storesettings", "storerestore"):
+        if plat == "windows":
+            raise Unsupported("App Store apps are for iPhone, iPad and Mac")
+        try:
+            aid = int(form.get("store_app", "0"))
+        except ValueError:
+            raise ActionError("choose an app")
+        with db.conn() as c:
+            sa = c.execute("SELECT * FROM store_apps WHERE id=?", (aid,)).fetchone()
+        if not sa:
+            raise ActionError("choose an app")
+        pd = {it["k"]: it["v"] for it in store_items(sa) if it.get("pd")}
+        ov = get_overrides(d["udid"], aid)                        # saved for this device ...
+        typed = {k[3:]: str(v).strip() for k, v in form.items() if k.startswith("ov:")}
+        for k, v in typed.items():                                # ... plus what was typed now ("" or the default = no override)
+            if k in pd and v and v != pd[k]:
+                ov[k] = v
+            else:
+                ov.pop(k, None)
+        if action == "storerestore":
+            ov = {}
+        try:
+            cfg = store_config(sa, ov)
+        except ValueError:
+            raise ActionError("a per-device value does not fit its type (number expected)")
+        if typed or action == "storerestore":
+            set_overrides(d["udid"], aid, ov)
+        if action == "storeinstall":
+            return [commands.install_store_app(sa, cfg)], None, True
+        if not sa["bundle_id"] or not cfg:
+            raise ActionError("this app needs a bundle ID and saved settings first (App Store page)")
+        return [commands.app_settings(sa, cfg)], None, True
     if action == "profile-remove":
         ident = str(form.get("identifier", ""))
         known = [p.get("id") for p in (db.jload(d["profiles"], []) or [])]
@@ -931,6 +984,7 @@ def _device_action(request, sess, ip, form, udid, action, upload):
             c.execute("DELETE FROM devices WHERE udid=?", (udid,))
             c.execute("DELETE FROM win_devices WHERE udid=?", (udid,))
             c.execute("DELETE FROM win_queue WHERE udid=?", (udid,))
+            c.execute("DELETE FROM store_overrides WHERE udid=?", (udid,))
         db.audit(admin, ip, "forget", udid)
         return RedirectResponse("/admin?m=forgotten", status_code=303)
     elif action == "profile-upload":
@@ -985,7 +1039,8 @@ def _device_error(request, sess, udid, error):
 BULK_ACTIONS = {"refresh": "Refresh inventory", "lock": "Lock", "restart": "Restart", "shutdown": "Shut down",
                 "autoupdate": "Turn on automatic updates", "install": "Install Mac package",
                 "wifi": "Add Wi-Fi network",
-                "libprofile": "Install configuration profile"}
+                "libprofile": "Install configuration profile",
+                "storeinstall": "Install App Store app", "storesettings": "Send app settings"}
 
 
 @app.post("/admin/bulk")
@@ -1444,6 +1499,42 @@ async def profile_delete(request: Request):
 
 
 # ---------------- admin: App Store apps (iPhone/iPad) ----------------
+def store_items(row):
+    """Saved settings of a store_apps row -> [{"k", "t", "v", "pd"}] ([] if none)."""
+    return json.loads(secretbox.open_(row["config_enc"]) or "[]") if row["config_enc"] else []
+
+
+def get_overrides(udid, app_id):
+    with db.conn() as c:
+        r = c.execute("SELECT data_enc FROM store_overrides WHERE udid=? AND app_id=?", (udid, app_id)).fetchone()
+    try:
+        return json.loads(secretbox.open_(r["data_enc"])) if r else {}
+    except ValueError:
+        return {}
+
+
+def set_overrides(udid, app_id, ov):
+    with db.conn() as c:
+        if ov:
+            c.execute("INSERT INTO store_overrides (udid, app_id, data_enc) VALUES (?,?,?) "
+                      "ON CONFLICT(udid, app_id) DO UPDATE SET data_enc=excluded.data_enc",
+                      (udid, app_id, secretbox.seal(json.dumps(ov))))
+        else:
+            c.execute("DELETE FROM store_overrides WHERE udid=? AND app_id=?", (udid, app_id))
+
+
+def store_config(row, overrides=None):
+    """Settings for the plist ({} if none). overrides = {key: text} fills the "per device" settings for one device."""
+    out = {}
+    for it in store_items(row):
+        t, v = it["t"], it["v"]
+        if it.get("pd") and overrides and overrides.get(it["k"]) not in (None, ""):
+            v = overrides[it["k"]]
+        out[it["k"]] = (str(v).strip().lower() in ("1", "true", "yes", "on")) if t == "bool" else int(v) if t == "integer" \
+            else float(v) if t == "real" else str(v)
+    return out
+
+
 def _itunes_lookup(app_id):
     """Name + bundle ID from Apple's public lookup API (best effort - a name typed in is used otherwise)."""
     try:
@@ -1458,6 +1549,7 @@ def _itunes_lookup(app_id):
 # ---------------- admin: audit log ----------------
 
 
+from . import appstore, custom_cmd  # noqa: E402,F401
 from . import more  # noqa: E402,F401  (registers more routes on app)
 from . import admins, autodeploy, windows, winpolicy  # noqa: E402,F401
 from . import apns, setup  # noqa: E402

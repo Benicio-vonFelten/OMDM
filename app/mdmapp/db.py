@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS profile_deployments (
 CREATE INDEX IF NOT EXISTS profile_deployments_p ON profile_deployments(profile_id, udid, created);
 CREATE TABLE IF NOT EXISTS store_apps (            -- App Store apps for iPhone/iPad
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, itunes_id INTEGER UNIQUE NOT NULL, bundle_id TEXT, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS store_overrides (       -- per-device values of an app's "per device" settings (encrypted JSON)
+  udid TEXT NOT NULL, app_id INTEGER NOT NULL, data_enc TEXT NOT NULL, PRIMARY KEY (udid, app_id));
 CREATE TABLE IF NOT EXISTS ip_history (
   udid TEXT NOT NULL, ip TEXT NOT NULL, first_seen REAL NOT NULL, last_seen REAL NOT NULL,
   geo TEXT, PRIMARY KEY (udid, ip));
@@ -115,6 +117,10 @@ def _migrate(con):
     for t in ("config_profiles", "wifi_networks", "packages", "store_apps"):
         if "auto_deploy" not in {r[1] for r in con.execute(f"PRAGMA table_info({t})")}:
             con.execute(f"ALTER TABLE {t} ADD COLUMN auto_deploy INTEGER NOT NULL DEFAULT 0")
+    if "config_enc" not in {r[1] for r in con.execute("PRAGMA table_info(store_apps)")}:
+        con.execute("ALTER TABLE store_apps ADD COLUMN config_enc TEXT")      # managed app settings (encrypted)
+    if "payload_enc" not in {r[1] for r in con.execute("PRAGMA table_info(commands)")}:
+        con.execute("ALTER TABLE commands ADD COLUMN payload_enc TEXT")       # the sent command (encrypted), custom + app commands
     have = {r[1] for r in con.execute("PRAGMA table_info(devices)")}
     for col, typ in (("public_ip", "TEXT"), ("ip_seen", "REAL"), ("geo", "TEXT"), ("platform", "TEXT DEFAULT 'macos'"),
                      ("last_notnow", "REAL"), ("last_ack", "REAL"), ("label", "TEXT")):
