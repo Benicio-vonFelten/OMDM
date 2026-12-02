@@ -481,6 +481,46 @@ def test_iphone(client, monkeypatch):
     client.post(f"/admin/devices/{IPHONE}/lock", headers=LAN, data={"csrf": csrf, "ack": "1", "message": "Lost"})
     cmd = SENT[0][1]["Command"]
     assert cmd["RequestType"] == "DeviceLock" and "PIN" not in cmd and cmd["Message"] == "Lost"
+    # Lost Mode: supervised iPhone/iPad only
+    SENT.clear()
+    r = client.post(f"/admin/devices/{IPHONE}/lostmode", headers=LAN, data={"csrf": csrf, "ack": "1", "message": "Found me?"})
+    assert "supervised" in r.text and not SENT
+    with db.conn() as c:
+        info = db.jload(c.execute("SELECT info FROM devices WHERE udid=?", (IPHONE,)).fetchone()[0], {}) or {}
+        info["IsSupervised"] = True
+        c.execute("UPDATE devices SET info=? WHERE udid=?", (json.dumps(info), IPHONE))
+    r = client.post(f"/admin/devices/{IPHONE}/lostmode", headers=LAN, data={"csrf": csrf, "message": "Found me?"})
+    assert "Tick the box" in r.text and not SENT
+    r = client.post(f"/admin/devices/{IPHONE}/lostmode", headers=LAN, data={"csrf": csrf, "ack": "1"})
+    assert "message or a phone" in r.text and not SENT
+    client.post(f"/admin/devices/{IPHONE}/lostmode", headers=LAN, data={"csrf": csrf, "ack": "1", "message": "Found me?", "phone": "123"})
+    cmd = SENT[0][1]["Command"]
+    assert cmd["RequestType"] == "EnableLostMode" and cmd["Message"] == "Found me?" and cmd["PhoneNumber"] == "123"
+    SENT.clear()
+    client.post(f"/admin/devices/{IPHONE}/lostmode-sound", headers=LAN, data={"csrf": csrf})
+    assert SENT[0][1]["Command"]["RequestType"] == "PlayLostModeSound"
+    # locate needs Lost Mode on (as reported by the device); the answer is shown on a map
+    SENT.clear()
+    r = client.post(f"/admin/devices/{IPHONE}/locate", headers=LAN, data={"csrf": csrf})
+    assert "Lost Mode" in r.text and not SENT
+    with db.conn() as c:
+        info = db.jload(c.execute("SELECT info FROM devices WHERE udid=?", (IPHONE,)).fetchone()[0], {}) or {}
+        info["IsMDMLostModeEnabled"] = True
+        c.execute("UPDATE devices SET info=? WHERE udid=?", (json.dumps(info), IPHONE))
+    r = client.post(f"/admin/devices/{IPHONE}/locate", headers=LAN, data={"csrf": csrf}, follow_redirects=False)
+    assert r.headers["location"].endswith("#location")
+    sent = SENT[0][1]["Command"]
+    assert sent["RequestType"] == "DeviceLocation"
+    with db.conn() as c:
+        cu = c.execute("SELECT uuid FROM commands WHERE udid=? AND request_type='DeviceLocation'", (IPHONE,)).fetchone()[0]
+    hook(client, {"topic": "mdm.Connect", "acknowledge_event": {"udid": IPHONE, "status": "Acknowledged", "command_uuid": cu,
+                  "raw_payload": base64.b64encode(plistlib.dumps({"Status": "Acknowledged", "CommandUUID": cu,
+                  "Latitude": 51.5, "Longitude": -0.12, "HorizontalAccuracy": 30.0})).decode()}})
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert 'id="location"' in page and "51.5, -0.12" in page and "/admin/tile/15/" in page
+    SENT.clear()
+    client.post(f"/admin/devices/{IPHONE}/lostmode-off", headers=LAN, data={"csrf": csrf})
+    assert SENT[0][1]["Command"]["RequestType"] == "DisableLostMode"
     # restart needs supervision; Mac package refused
     SENT.clear()
     r = client.post(f"/admin/devices/{IPHONE}/restart", headers=LAN, data={"csrf": csrf})

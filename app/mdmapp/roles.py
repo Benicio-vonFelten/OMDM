@@ -8,7 +8,7 @@ ROLES = {"viewer": "Viewer - sees everything, changes nothing",
 LEVEL = {"viewer": 0, "helpdesk": 1, "admin": 2}
 
 # actions on a device (also used for /admin/bulk) that helpdesk may do
-HELPDESK_DEVICE_ACTIONS = {"refresh", "lock", "unlock", "cancel", "restart", "shutdown", "approve", "install", "libprofile",
+HELPDESK_DEVICE_ACTIONS = {"refresh", "lock", "unlock", "lostmode", "lostmode-off", "lostmode-sound", "locate", "cancel", "restart", "shutdown", "approve", "install", "libprofile",
                            "wifi", "autoupdate"}
 
 _SELF = [r"/admin/logout", r"/admin/passkeys/options", r"/admin/passkeys/register",

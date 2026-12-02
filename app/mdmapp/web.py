@@ -347,8 +347,8 @@ def page(request, name, sess, **ctx):
     return templates.TemplateResponse(request, name, {"sess": sess, "msg": msg, "org": config.get().org_name, **ctx})
 
 
-def back(url, m):
-    return RedirectResponse(f"{url}?m={m}", status_code=303)
+def back(url, m, frag=""):
+    return RedirectResponse(f"{url}?m={m}{frag}", status_code=303)
 
 
 @app.exception_handler(HTTPException)
@@ -786,6 +786,24 @@ def build_items(action, form, d):
             raise ActionError("Tick the box to confirm the lock.")
         cmd = commands.lock(str(form.get("message", ""))[:200], str(form.get("phone", ""))[:40], plat)
         return [cmd], ("PIN" if plat == "macos" else None), True
+    if action in ("lostmode", "lostmode-off", "lostmode-sound", "locate"):
+        if plat != "ios" or not _supervised(d):
+            raise Unsupported("Lost Mode needs a supervised iPhone/iPad (Apple Business Manager)")
+        if action == "lostmode-off":
+            return [commands.disable_lost_mode(), commands.device_information(plat)], None, True
+        if action == "lostmode-sound":
+            return [commands.play_lost_mode_sound()], None, True
+        if action == "locate":
+            if not (db.jload(d["info"], {}) or {}).get("IsMDMLostModeEnabled"):
+                raise ActionError("The device must be in Lost Mode to be located.")
+            return [commands.device_location()], None, True
+        msg, phone = str(form.get("message", ""))[:200].strip(), str(form.get("phone", ""))[:40].strip()
+        if form.get("ack") != "1":
+            raise ActionError("Tick the box to confirm Lost Mode.")
+        if not msg and not phone:
+            raise ActionError("Lost Mode needs a message or a phone number for the lock screen.")
+        return [commands.enable_lost_mode(msg, phone, str(form.get("footnote", ""))[:200].strip()),
+                commands.device_information(plat)], None, True
     if action in ("autoupdate", "install") and plat == "ios":
         raise Unsupported("Mac only (.pkg packages / update profile)")
     if action == "libprofile":
@@ -949,7 +967,7 @@ def _device_action(request, sess, ip, form, udid, action, upload):
     ok, pushfail, pin = send_items(d, items, kind, need, admin, ip)
     if not ok:
         raise HTTPException(403)
-    return back(here, "pushfail" if pushfail else "queued")
+    return back(here, "pushfail" if pushfail else "queued", "#location" if action == "locate" else "")
 
 
 def _win_profiles(c, udid):

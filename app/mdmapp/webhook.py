@@ -140,6 +140,16 @@ def _store_result(c, udid, rt, p, now):
                          WHERE udid=?""",
                       (json.dumps(info), now, _s(q.get("DeviceName"), 120), _s(q.get("OSVersion"), 30),
                        _s(q.get("SerialNumber"), 40), _s(q.get("ModelName") or q.get("Model"), 60), udid))
+    elif rt == "DeviceLocation":
+        try:
+            lat, lon = float(p.get("Latitude")), float(p.get("Longitude"))
+        except (TypeError, ValueError):
+            return
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            acc = p.get("HorizontalAccuracy")
+            loc = {"lat": lat, "lon": lon, "acc": float(acc) if isinstance(acc, (int, float)) else None,
+                   "at": now, "ts": _s(p.get("Timestamp"), 40)}
+            c.execute("UPDATE devices SET location=? WHERE udid=?", (json.dumps(loc), udid))
     elif rt == "SecurityInfo":
         si = p.get("SecurityInfo")
         if isinstance(si, dict):

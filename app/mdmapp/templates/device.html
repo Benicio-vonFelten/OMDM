@@ -95,8 +95,33 @@
 {% else %}<div class="row">
 <form method="post" action="/admin/devices/{{ d.udid }}/restart">{{ csrf() }}<input type="hidden" name="notify" value="1"><button>Restart{% if not ios %} (ask user){% endif %}</button></form>
 <form method="post" action="/admin/devices/{{ d.udid }}/shutdown">{{ csrf() }}<button>Shut down</button></form>
+{% if ios %}{% if info.IsMDMLostModeEnabled %}<form method="post" action="/admin/devices/{{ d.udid }}/lostmode-off">{{ csrf() }}<button class="warn">Disable Lost Mode</button></form>
+<form method="post" action="/admin/devices/{{ d.udid }}/lostmode-sound">{{ csrf() }}<button>Play Lost Mode sound</button></form>
+<a class="button" href="#location">Find device</a>
+{% else %}<a class="button warn" href="#lostmode">Lost Mode</a>{% endif %}{% endif %}
 {% if not ios %}<form method="post" action="/admin/devices/{{ d.udid }}/autoupdate">{{ csrf() }}<button>Turn on automatic updates</button></form>{% endif %}
-</div>{% if not ios %}<p class="note">Forcing a macOS update needs a supervised Mac (Apple Business Manager). "Automatic updates" makes the Mac install updates by itself.</p>{% endif %}{% endif %}</section>
+</div>{% if not ios %}<p class="note">Forcing a macOS update needs a supervised Mac (Apple Business Manager). "Automatic updates" makes the Mac install updates by itself.</p>{% endif %}{% endif %}
+{% if ios and sup and not info.IsMDMLostModeEnabled %}<div class="modal" id="lostmode"><div class="box"><h2>Lost Mode for {{ d|dname }}</h2>
+<form method="post" action="/admin/devices/{{ d.udid }}/lostmode">{{ csrf() }}
+<label>Message on the lock screen<input name="message" maxlength="200"></label>
+<label>Phone number<input name="phone" maxlength="40"></label>
+<label>Footnote (optional)<input name="footnote" maxlength="200"></label>
+<label class="inline-label"><input type="checkbox" name="ack" value="1" required> Lock the device and track it in Lost Mode</label>
+<p class="note">Needs a message or a phone number. The device locks and cannot be used until you disable Lost Mode here. Once it is on, you can play a sound to find it.</p>
+<div class="row"><button class="warn">Enable Lost Mode</button><a class="button grey" href="#">Cancel</a></div></form></div></div>{% endif %}
+{% if ios and sup and info.IsMDMLostModeEnabled %}{% set loc = d.location|jl %}{% set lm = mapview(loc.lat, loc.lon, 15, 420, 300, loc.acc) if loc else none %}
+<div class="modal" id="location"><div class="box"><h2>Location of {{ d|dname }}</h2>
+{% if lm %}<svg class="map" viewBox="0 0 {{ lm.w }} {{ lm.h }}" role="img" aria-label="device location">
+{% for t in lm.tiles %}<image href="/admin/tile/{{ t.z }}/{{ t.x }}/{{ t.y }}.png" x="{{ t.px }}" y="{{ t.py }}" width="256" height="256"/>{% endfor %}
+{% if lm.r %}<circle cx="{{ lm.mx }}" cy="{{ lm.my }}" r="{{ lm.r }}" fill="#2f6fde" fill-opacity="0.15" stroke="#2f6fde" stroke-width="1.5"/>{% endif %}
+<circle cx="{{ lm.mx }}" cy="{{ lm.my }}" r="7" fill="#c53030" stroke="#fff" stroke-width="2.5"/></svg>
+<p class="maplbl"><b>{{ lm.lat }}, {{ lm.lon }}</b>{% if loc.acc %} (accurate to about {{ loc.acc|round|int }} m){% endif %}<br>
+Received {{ loc.at|ago }} - <a href="https://www.openstreetmap.org/?mlat={{ lm.lat }}&amp;mlon={{ lm.lon }}#map=17/{{ lm.lat }}/{{ lm.lon }}" rel="noopener noreferrer" target="_blank">open in OpenStreetMap</a> ·
+<a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer" target="_blank">© OpenStreetMap</a></p>
+{% else %}<p class="note">No location yet. Click "Ask for location" - the device answers when it is online, then reload this page.</p>{% endif %}
+<form method="post" action="/admin/devices/{{ d.udid }}/locate">{{ csrf() }}
+<div class="row"><button>Ask for location</button><a class="button" href="/admin/devices/{{ d.udid }}#location">Reload</a><a class="button grey" href="#">Close</a></div></form>
+<p class="note">Only works while the device is in Lost Mode. Asking again sends a new request; the map shows the latest answer.</p></div></div>{% endif %}</section>
 
 <section class="card"><h2>Wi-Fi</h2>
 {% if nets %}<form method="post" action="/admin/devices/{{ d.udid }}/wifi" class="row">{{ csrf() }}
