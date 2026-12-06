@@ -5,7 +5,7 @@
 {% for p in profs %}<input type="hidden" name="pid" value="{{ p.id }}">{% endfor %}
 <label class="inline-label"><input type="checkbox" name="all" value="1"> All devices</label>
 <table class="list"><tr><th></th><th>Device</th><th>Type</th><th>Status</th><th>Last reported</th></tr>
-{% for d in devices %}<tr><td><input type="checkbox" name="udid" value="{{ d.udid }}"></td><td>{{ d.name or d.udid }}</td>
+{% for d in devices %}<tr><td><input type="checkbox" name="udid" value="{{ d.udid }}"></td><td>{{ d|dname }}{% if d.label and d.name %} <span class="note">({{ d.name }})</span>{% endif %}</td>
 <td>{{ {'ios': 'iOS', 'windows': 'Windows'}.get(d.platform, 'macOS') }}</td><td><span class="st {{ d.status }}">{{ d.status }}</span></td>
 <td>{% set ds = devstate(d) %}<span class="dot {{ ds[0] }}"></span>{{ ds[1] }}</td></tr>{% endfor %}</table>
 <p class="note">Devices that don't match a profile's platform, or are not approved yet, are skipped.</p>

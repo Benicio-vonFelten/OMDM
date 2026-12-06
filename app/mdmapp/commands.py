@@ -177,6 +177,11 @@ def remove_app(bundle_id):
     return "RemoveApplication", {"RequestType": "RemoveApplication", "Identifier": bundle_id}, f"Remove app {bundle_id}"
 
 
+def declarative_management(tokens_json, summary="Sync declarations"):
+    """Turns on declarative management on the device (first time) / makes it sync its declarations now."""
+    return "DeclarativeManagement", {"RequestType": "DeclarativeManagement", "Data": tokens_json}, summary
+
+
 def to_plist(cmd):
     """Full MDM command plist with a fresh CommandUUID."""
     cid = str(uuid.uuid4()).upper()

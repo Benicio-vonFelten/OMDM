@@ -39,12 +39,12 @@
   <div class="grid">
     <div class="feat"><h3>One list for every device</h3><p>Model, serial number, OS version, storage, battery, installed apps,
       where it last checked in from - for Apple and Windows devices side by side.</p></div>
-    <div class="feat"><h3>Update status</h3><p>Compares every device with Apple's and Microsoft's official release lists
-      and marks missing security updates in red.</p></div>
+    <div class="feat"><h3>Updates</h3><p>Compares every device with Apple's and Microsoft's official release lists
+      and marks missing security updates in red. Enforce an iOS or macOS version by a deadline and watch the progress.</p></div>
     <div class="feat"><h3>Lock, restart, wipe</h3><p>Lock a lost laptop, restart a PC, erase a device before it leaves the
       company - with confirmation and 2FA for the dangerous ones. Supervised iPhones: Lost Mode with a map.</p></div>
     <div class="feat"><h3>Profiles &amp; Wi-Fi</h3><p>Passcode rules, all Apple restrictions, Wi-Fi (also 802.1X), VPN, mail,
-      certificates, web clips - built in the browser, deployed with one click.</p></div>
+      certificates, web clips - built in the browser, deployed with one click. Edit them later and re-push.</p></div>
     <div class="feat"><h3>Windows Group Policy</h3><p>All 3600+ Windows policies from Microsoft's own definitions, searchable.
       Apply them to PCs and remove them again.</p></div>
     <div class="feat"><h3>Compliance</h3><p>Encryption on, firewall on, OS up to date, reported recently - choose your
@@ -82,8 +82,9 @@ docker compose up -d</code></pre>
   <p>Then open <code>https://mdm.example.org/setup</code> from your network and create the first admin.
   Apple devices need a free push certificate from Apple; Windows PCs need nothing extra.
   Full guide: <a href="https://github.com/Benicio-vonFelten/omdm/blob/main/INSTALL.md" rel="noopener">INSTALL.md</a>.</p>
-  <p class="note">Honest limits: without Apple Business Manager, Apple devices are not "supervised", so a few features
-  (forced macOS updates, App Store installs, Lost Mode) aren't available - OMDM shows them only on supervised devices. Windows needs Pro, Enterprise or Education.</p>
+  <p class="note">Honest limits: iPhones enrolled with a link are not "supervised", so a few features (App Store installs,
+  Lost Mode, restart) need supervision - free with Apple Configurator, or Apple Business Manager. Without Apple Business
+  Manager users can remove the MDM profile. Windows needs Pro, Enterprise or Education.</p>
 </section>
 
 <footer>

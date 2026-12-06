@@ -24,6 +24,9 @@ services:
       NANOMDM_API: ${NANOMDM_API_KEY}
       NANOMDM_WEBHOOK_URL: http://app:8080/internal/webhook
       NANOMDM_WEBHOOK_HMAC_KEY: ${WEBHOOK_HMAC_KEY}
+      # declarative management (enforced OS updates): NanoMDM forwards the devices' DDM check-ins to the app, signed
+      NANOMDM_DM: http://app:8080/internal/ddm/
+      NANOMDM_DM_SEND_HMAC_KEY: ${WEBHOOK_HMAC_KEY}
     volumes: ["./data/nanomdm:/app/dbkv", "./data/scep/ca.pem:/depot/ca.pem:ro"]
     ports: ["127.0.0.1:${NANOMDM_PORT:-18101}:9000"]
     read_only: true

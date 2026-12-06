@@ -1,10 +1,13 @@
 {% extends "base.html" %}{% block body %}
-<section class="card"><h1>New profile: {{ types[ptype] }}</h1>
-<form method="post" action="/admin/profiles/new" {% if ptype in ('custom', 'certificate') %}enctype="multipart/form-data"{% endif %}>
+<section class="card"><h1>{{ 'Edit profile' if edit else 'New profile' }}: {{ types[ptype] }}</h1>
+{% if edit %}{% if on_devices %}<p class="note">Installed on {{ on_devices }} device(s). After saving you can re-push it, so they get the new version.</p>{% endif %}
+{% if not has_form and ptype not in ('custom', 'certificate', 'winpolicy', 'autoupdate') %}<p class="flash err">This profile was created before editing existed - its settings can't be shown. Fill them in again; saving replaces the profile.</p>{% endif %}
+{% if ptype == 'winpolicy' %}<p class="note">Name and description can be changed here. Policies added below replace the current ones; add none to keep them.</p>{% endif %}{% endif %}
+<form method="post" action="{{ '/admin/profiles/%d/edit'|format(edit.id) if edit else '/admin/profiles/new' }}" {% if ptype in ('custom', 'certificate') %}enctype="multipart/form-data"{% endif %} id="profform">
 <input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="ptype" value="{{ ptype }}">
-<label>Name<input name="name" required maxlength="80"></label>
-<label>Description (optional)<input name="description" maxlength="200"></label>
-{% if not fixed %}<label>Platform<select name="platform"><option value="all">macOS + iOS</option><option value="macos">macOS</option><option value="ios">iOS / iPadOS</option></select></label>{% else %}<p class="note">For {{ 'Windows PCs' if fixed == 'windows' else 'Macs' }} only.</p>{% endif %}
+<label>Name<input name="name" required maxlength="80" value="{{ edit.name if edit else '' }}"></label>
+<label>Description (optional)<input name="description" maxlength="200" value="{{ edit.description if edit else '' }}"></label>
+{% if not fixed %}<label>Platform<select name="platform">{% for v, l in (('all', 'macOS + iOS'), ('macos', 'macOS'), ('ios', 'iOS / iPadOS')) %}<option value="{{ v }}"{% if edit and edit.platform == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>{% else %}<p class="note">For {{ 'Windows PCs' if fixed == 'windows' else 'Macs' }} only.</p>{% endif %}
 
 {% if ptype == 'passcode' %}
 <fieldset><legend>Passcode rules (empty = no rule)</legend>
@@ -33,7 +36,7 @@
 <p class="note">"Supervised only" works after the iPhone is supervised (Apple Configurator or Apple Business). On a device where a restriction isn't supported it is simply ignored. List from Apple's device-management schema ({{ source }}).</p>
 <script src="/static/restrictions.js"></script>
 {% elif ptype == 'certificate' %}
-<label>Certificate file (.cer, .crt or .pem)<input type="file" name="file" accept=".cer,.crt,.pem,.der" required></label>
+<label>Certificate file (.cer, .crt or .pem){% if edit %} - empty = keep the current one{% endif %}<input type="file" name="file" accept=".cer,.crt,.pem,.der"{% if not edit %} required{% endif %}></label>
 <p class="note">For example your own CA, so devices trust your internal HTTPS sites. A self-signed CA is installed as a trusted root, other certificates as intermediate. Never upload a private key - it is refused.</p>
 {% elif ptype == 'vpn' %}
 <fieldset><legend>Type</legend>
@@ -107,9 +110,13 @@ Settings marked "user" apply to the signed-in user, the others to the whole PC.<
 {% elif ptype == 'autoupdate' %}
 <p>macOS and App Store apps download and install updates automatically, including security responses.</p>
 {% elif ptype == 'custom' %}
-<label>File<input type="file" name="file" accept=".mobileconfig" required></label>
+<label>File{% if edit %} - empty = keep the current one{% endif %}<input type="file" name="file" accept=".mobileconfig"{% if not edit %} required{% endif %}></label>
 <p class="note">Unsigned .mobileconfig (e.g. from iMazing Profile Editor or Apple Configurator). Profiles with another MDM are refused. Stored encrypted.</p>
 {% endif %}
+{% if edit and secrets_set %}<p class="note">Saved passwords / secrets are not shown. Leave those fields empty to keep them.</p>{% endif %}
 <div class="row"><button>Save profile</button><a class="button grey" href="/admin/profiles">Cancel</a></div>
 </form></section>
+{% if prefill %}<script type="application/json" id="prefill">{{ prefill|tojson }}</script>{% endif %}
+{% if edit and secrets_set %}<script type="application/json" id="secretsset">{{ secrets_set|tojson }}</script>{% endif %}
+<script src="/static/prefill.js?v={{ asset_v('prefill.js') }}"></script>
 {% endblock %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}
-<section class="card"><h1>{{ d.name or d.udid }} - inventory</h1>
+<section class="card"><h1>{{ d|dname }} - inventory</h1>
 {% set o = osstatus(d) %}<p>macOS <span class="{{ 'bad' if o and o.state == 'update' else '' }}">{{ d.os_version or '-' }}</span>{% if o %} - latest for this Mac: {{ o.newest }}{% if o.state == 'update' %} (update {{ o.latest }} available){% endif %}{% endif %}</p>
 <p><a href="/admin/devices/{{ d.udid }}">← back to the device</a> · last inventory {{ d.last_inventory|ts }}</p>
 <p class="note">Apple's MDM does not give a Mac's location or local IP address. The location below is estimated from the public IP the Mac uses to reach the MDM.</p></section>

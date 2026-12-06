@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.4.0 – 2026-12-06
+
+### Enforced OS updates
+- Enforce an **iOS / iPadOS (17+) or macOS (14+) version by a deadline**: as soon as possible, tonight, tomorrow
+  morning or a date of your choice. The device downloads the update, reminds the user and installs it by itself
+  at the deadline
+- Only versions Apple currently offers for the exact device model are listed
+- The device page shows the progress the device reports: downloading, ready to install, installing, installed - or
+  failed with Apple's reason
+- Built on declarative device management (DDM) - since OS 27 the only way Apple allows (the old `ScheduleOSUpdate`
+  commands were removed). NanoMDM forwards the devices' DDM check-ins to the app, signed with the webhook key
+
+### Profiles
+- **Edit profiles**: the form opens with the saved values; saved passwords are never shown (leave them empty to keep
+  them). The identifier stays the same, so devices replace the profile instead of getting a second one
+- **Re-push**: remove and install a profile again - for every device that has it (offered right after an edit), or
+  per profile on the device page next to **Remove**
+- The Deploy page and its results show device **labels**
+
+### Devices
+- The inventory is read again automatically **15 seconds after a device confirms** a profile or app change
+- **Remove several apps at once**: tick them (or select all) and remove them together
+- Hints about supervision explain the free way: **Apple Configurator** (no Apple Business Manager needed)
+- Fix: iPhones and iPads showed "Add to this Mac" and "Profiles on this Mac"
+
+### Command line and API
+- **`omdm` CLI 1.1** can do everything the device page offers except erase, unenroll and custom commands (those keep
+  their 2FA confirmation in the web interface):
+  `lostmode on|off`, `sound`, `locate`, `update` (show, enforce, `--cancel`), `profile list|deploy|repush|remove`,
+  `uninstall` (several apps), `apps --device`, `wifi`, `install`, `store`, `autoupdate`, `approve`, `label`, `library`.
+  `omdm show` includes supervision, Lost Mode with location and the enforced update
+- **API**: the same actions on `POST /api/v1/devices/<udid>/actions/<action>`, plus `GET /api/v1/library`,
+  `POST /api/v1/profiles/<id>/deploy|repush|remove` and `POST /api/v1/devices/<udid>/label`.
+  Lost Mode and removing apps or profiles need `{"confirm": true}`
+
+### Upgrading
+- Docker setup: `docker compose pull && docker compose up -d` (the new NanoMDM image turns on DDM by itself)
+- `install.sh` setup: `git pull && docker compose pull && docker compose up -d` - `docker-compose.yml` now sets
+  `NANOMDM_DM` and `NANOMDM_DM_SEND_HMAC_KEY` for NanoMDM
+- Database changes are applied on start, nothing to do
+
 ## 1.3.1 – 2026-12-02
 
 - Demo: Anna's iPhone is a supervised company phone, so the demo shows what supervised iPhones get

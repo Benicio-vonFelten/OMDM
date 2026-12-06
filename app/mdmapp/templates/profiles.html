@@ -1,24 +1,28 @@
 {% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/profiles", "Configuration profiles"), ("/admin/wifi", "Wi-Fi networks")], "/admin/profiles") }}
 {% if result %}<section class="card"><h2>{{ result.title }}</h2>
 {% if result.done %}<ul>{% for x in result.done %}<li>{{ x }}</li>{% endfor %}</ul><p class="note">The devices apply it the next time they are online (usually within seconds).</p>{% endif %}
-{% if result.skipped %}<p class="note">Skipped:</p><ul class="note">{% for x in result.skipped %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
+{% if result.skipped %}<p class="note">Skipped:</p><ul class="note">{% for x in result.skipped %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+{% if result.repush %}<form method="post" action="/admin/profiles/repush" class="row"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="pid" value="{{ result.repush.pid }}">
+<p>{{ result.repush.count }} device(s) still have the old version.</p><button class="ok">Re-push to {{ result.repush.count }} device(s) now</button></form>
+<p class="note">Re-push removes the profile from each device and installs the new version. You can also do it later with <b>Re-push</b> below.</p>{% endif %}</section>{% endif %}
 <section class="card"><h1>Configuration profiles</h1>
 <form method="post" action="/admin/profiles/choose"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="back" value="/admin/profiles">
 <div class="row toolbar">
 <button class="ok">Deploy</button>
 <div class="dropdown"><a class="button" href="#add">Add ▾</a></div>
+<button formaction="/admin/profiles/repush" class="grey" title="Remove and install again on every device that has the profile (e.g. after editing it)">Re-push</button>
 <button formaction="/admin/profiles/undeploy" class="grey">Remove from devices</button>
 <button formaction="/admin/profiles/delete" class="danger">Delete</button>
 </div>
 <table class="list"><tr><th></th><th>Name</th><th>Description</th><th>Platform</th><th>Configuration type</th><th>On devices</th><th>New devices</th></tr>
 {% for r in rows %}{% set st = stats.get(r.id, {}) %}<tr>
-<td><input type="checkbox" name="pid" value="{{ r.id }}"></td><td>{{ r.name }}</td><td>{{ r.description }}</td>
+<td><input type="checkbox" name="pid" value="{{ r.id }}"></td><td>{% if sess.role == 'admin' %}<a href="/admin/profiles/{{ r.id }}/edit" title="Edit">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td><td>{{ r.description }}</td>
 <td>{{ pnames[r.platform] }}</td><td>{{ types[r.ptype] }}</td>
 <td>{% if st.installed %}<span class="good">{{ st.installed }} installed</span> {% endif %}{% if st.pending %}<span class="note">{{ st.pending }} pending</span> {% endif %}{% if st.failed %}<span class="bad">{{ st.failed }} failed</span>{% endif %}{% if not st.installed and not st.pending and not st.failed %}-{% endif %}</td>
 <td><button formaction="/admin/auto/profile/{{ r.id }}" name="on" value="{{ '0' if r.auto_deploy else '1' }}" class="small {{ 'ok' if r.auto_deploy else 'grey' }}" title="Install automatically on devices approved from now on">{{ 'Auto: on' if r.auto_deploy else 'Auto: off' }}</button></td></tr>
 {% else %}<tr><td></td><td colspan="6">No profiles yet - click <b>Add</b>.</td></tr>{% endfor %}
 </table></form>
-<p class="note">Tick profiles, then <b>Deploy</b> (pick devices on the next page), <b>Remove from devices</b> (removes them from every device they were deployed to), or <b>Delete</b> (only from this list).
+<p class="note">Click a name to edit the profile. Tick profiles, then <b>Deploy</b> (pick devices on the next page), <b>Re-push</b> (remove and install again where it is installed - after an edit), <b>Remove from devices</b> (removes them from every device they were deployed to), or <b>Delete</b> (only from this list).
 <b>Auto</b> = also install on every device you approve from now on (off by default).</p>
 </section>
 <div class="modal" id="add"><div class="box"><h2>Add a profile</h2><ul class="menu">

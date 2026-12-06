@@ -240,8 +240,22 @@ def api_device(request: Request, udid: str):
     if (d["platform"] or "") == "ios" and has_cellular(d):
         out["data_roaming"] = info.get("DataRoamingEnabled")
         out["personal_hotspot"] = info.get("PersonalHotspotEnabled")
+    if (d["platform"] or "") == "ios":
+        out["supervised"] = info.get("IsSupervised")
+        out["lost_mode"] = info.get("IsMDMLostModeEnabled")
+        out["lost_mode_location"] = db.jload(d["location"], None) if info.get("IsMDMLostModeEnabled") else None
+    elif (d["platform"] or "macos") == "macos":
+        out["supervised"] = info.get("IsSupervised")
     with db.conn() as c:
         if (d["platform"] or "macos") in ("macos", "ios"):
+            from .web import _osupdate_ctx
+            ctx = _osupdate_ctx(c, d)
+            up, st = ctx.get("osup"), ctx.get("osup_state")
+            out["os_update"] = {
+                "enforced": {"version": up["version"], "deadline": up["deadline"], "status": st[0] if st else None,
+                             "set_by": up["created_by"], "set_at": up["created"]} if up else None,
+                "available": ctx.get("os_avail") or [], "not_possible": ctx.get("osup_why"),
+                "device_time_zone": ctx.get("osup_tz")}
             out["bluetooth_last_set"] = bluetooth_last(c, udid)
         out["commands"] = [{"id": r["uuid"], "type": r["request_type"], "summary": r["summary"], "status": r["status"],
                             "by": r["created_by"], "created": r["created"], "updated": r["updated"]}
@@ -257,10 +271,81 @@ def api_apps(request: Request):
                                "versions": dict(e["versions"])} for e in _app_index().values()]})
 
 
+@app.get("/api/v1/library")
+def api_library(request: Request):
+    """What can be sent to devices: library profiles, Wi-Fi networks, Mac packages, App Store apps."""
+    api_auth(request)
+    from .web import PLATFORM_NAMES, _deployed_udids
+    from . import profiles as P
+    with db.conn() as c:
+        profs = c.execute("SELECT id, name, description, platform, ptype, identifier FROM config_profiles ORDER BY name").fetchall()
+        nets = c.execute("SELECT id, name, ssid, security FROM wifi_networks ORDER BY name").fetchall()
+        pkgs = c.execute("SELECT id, name, version, bundle_id FROM packages ORDER BY name").fetchall()
+        sapps = c.execute("SELECT id, name, bundle_id FROM store_apps ORDER BY name").fetchall()
+    return _nocache({
+        "profiles": [{"id": r["id"], "name": r["name"], "description": r["description"], "platform": r["platform"],
+                      "platform_name": PLATFORM_NAMES.get(r["platform"]), "type": r["ptype"], "type_name": P.TYPES.get(r["ptype"]),
+                      "identifier": r["identifier"], "on_devices": _deployed_udids(r["id"])} for r in profs],
+        "wifi": [dict(r) for r in nets], "packages": [dict(r) for r in pkgs], "store_apps": [dict(r) for r in sapps]})
+
+
+def _api_body(raw, limit=20000):
+    if not isinstance(raw, dict) or len(str(raw)) > limit:
+        raise HTTPException(400, "body must be a small JSON object")
+    return raw
+
+
+async def _json(request):
+    try:
+        return await request.json() if int(request.headers.get("content-length") or 0) else {}
+    except ValueError:
+        raise HTTPException(400, "body must be JSON")
+
+
+@app.post("/api/v1/profiles/{pid}/{action}")
+async def api_profile(request: Request, pid: int, action: str):
+    """deploy (to "devices": [udid, ...] or "all": true) / repush (where installed) / remove (from every device)."""
+    tok = api_auth(request, "actions")
+    if action not in ("deploy", "repush", "remove"):
+        raise HTTPException(404)
+    body = _api_body(await _json(request))
+    devices = body.get("devices") or []
+    if not isinstance(devices, list) or not all(isinstance(u, str) for u in devices):
+        raise HTTPException(400, '"devices" must be a list of device IDs')
+    if action == "deploy" and not devices and body.get("all") is not True:
+        return _nocache({"error": 'deploy needs "devices": [...] or "all": true'}, 400)
+    from starlette.concurrency import run_in_threadpool
+    from .web import profiles_run
+    with db.conn() as c:
+        if not c.execute("SELECT 1 FROM config_profiles WHERE id=?", (pid,)).fetchone():
+            raise HTTPException(404)
+    res = await run_in_threadpool(profiles_run, f"api:{tok['name']}", security.client_ip(request), [pid], devices[:500],
+                                  body.get("all") is True, {"deploy": "install"}.get(action, action))
+    return _nocache({"done": res["done"], "skipped": res["skipped"]})
+
+
+@app.post("/api/v1/devices/{udid}/label")
+async def api_label(request: Request, udid: str):
+    tok = api_auth(request, "actions")
+    from .more import LABEL_RE
+    label = str(_api_body(await _json(request)).get("label") or "").strip()
+    if not LABEL_RE.match(label):
+        return _nocache({"error": "letters, numbers, space, . _ - (max 60)"}, 400)
+    with db.conn() as c:
+        if not c.execute("UPDATE devices SET label=? WHERE udid=?", (label or None, udid)).rowcount:
+            raise HTTPException(404)
+    db.audit(f"api:{tok['name']}", security.client_ip(request), "label", udid, label or "(removed)")
+    return _nocache({"label": label or None})
+
+
 # ---------------- API: everyday device actions (actions tokens only) ----------------
-# Erase, unenroll and remove stay in the web interface (typed device name + fresh 2FA code).
+# Erase, unenroll and custom commands stay in the web interface (typed device name / fresh 2FA code).
 API_ACTIONS = {"refresh", "lock", "unlock", "restart", "shutdown", "cancel", "roaming-on", "roaming-off",
-               "hotspot-on", "hotspot-off", "bluetooth-on", "bluetooth-off"}
+               "hotspot-on", "hotspot-off", "bluetooth-on", "bluetooth-off", "approve",
+               "lostmode", "lostmode-off", "lostmode-sound", "locate",
+               "libprofile", "libprofile-repush", "profile-remove", "app-remove", "wifi", "install", "storeinstall",
+               "autoupdate", "osupdate", "osupdate-cancel"}
+NEEDS_CONFIRM = {"lock", "lostmode", "profile-remove", "app-remove"}     # body {"confirm": true}
 
 
 @app.post("/api/v1/devices/{udid}/actions/{action}")
@@ -268,31 +353,54 @@ async def api_device_action(request: Request, udid: str, action: str):
     tok = api_auth(request, "actions")
     if action not in API_ACTIONS:
         raise HTTPException(404)
-    try:
-        body = await request.json() if int(request.headers.get("content-length") or 0) else {}
-    except ValueError:
-        raise HTTPException(400, "body must be JSON")
-    if not isinstance(body, dict) or len(str(body)) > 2000:
-        raise HTTPException(400, "body must be a small JSON object")
+    body = _api_body(await _json(request))
     from starlette.concurrency import run_in_threadpool
     return await run_in_threadpool(_api_action, request, tok, udid, action, body)
 
 
 def _api_action(request, tok, udid, action, body):
     from . import windows
-    from .web import ActionError, build_items, send_items
+    from .web import ActionError, Unsupported, _osupdate_items, _StoredForm, build_items, send_items
     ip = security.client_ip(request)
     who = f"api:{tok['name']}"
     with db.conn() as c:
         d = c.execute("SELECT * FROM devices WHERE udid=?", (udid,)).fetchone()
     if not d or d["status"] == "removed":
         raise HTTPException(404)
+    if action == "approve":
+        if d["status"] != "pending":
+            return _nocache({"error": f"device is {d['status']}, not pending"}, 409)
+        with db.conn() as c:
+            c.execute("UPDATE devices SET status='approved' WHERE udid=? AND status='pending'", (udid,))
+        db.audit(who, ip, "approve", udid, "via API")
+        from . import autodeploy
+        autodeploy.run(udid, who, ip)
+        return _nocache({"approved": True})
     if d["status"] != "approved" and action != "refresh":
         return _nocache({"error": "device is not approved yet"}, 409)
-    form = {"ack": "1" if body.get("confirm") is True else "", "message": str(body.get("message") or "")[:200],
-            "phone": str(body.get("phone") or "")[:40], "cmd": str(body.get("cmd") or "")[:64]}
-    if action == "lock" and not form["ack"]:
-        return _nocache({"error": 'locking needs {"confirm": true}'}, 400)
+    if action in NEEDS_CONFIRM and body.get("confirm") is not True:
+        return _nocache({"error": f'{action} needs {{"confirm": true}}'}, 400)
+
+    def one(k, n=200):
+        v = body.get(k)
+        return [str(v)[:n]] if v not in (None, "") else []
+    apps = body.get("apps") or []
+    if not isinstance(apps, list):
+        return _nocache({"error": '"apps" must be a list of bundle IDs'}, 400)
+    form = _StoredForm({"ack": ["1"] if body.get("confirm") is True else [""], "message": one("message"),
+                        "phone": one("phone", 40), "footnote": one("footnote"), "cmd": one("cmd", 64),
+                        "lib_profile": one("profile", 20), "identifier": one("identifier", 255),
+                        "bundle_id": [str(x)[:200] for x in apps[:200]], "network": one("network", 20),
+                        "package": one("package", 20), "store_app": one("app", 20), "version": one("version", 20),
+                        "when": one("when", 20), "at": one("at", 20)})
+    if action in ("osupdate", "osupdate-cancel"):
+        try:
+            items = _osupdate_items(d, form, action, who)
+        except ActionError as e:
+            return _nocache({"error": str(e)}, 409)
+        ok, pushfail, _ = send_items(d, items, None, True, who, ip)
+        return _nocache({"queued": ok, "summary": items[0][2],
+                         "push": "failed - the device gets it at its next check-in" if pushfail else "sent"})
     if (d["platform"] or "") == "windows":
         try:
             summary = windows.actions_for(udid, action, form, who)
@@ -304,12 +412,17 @@ def _api_action(request, tok, udid, action, body):
         return _nocache({"error": f"{action} is only for Windows PCs"}, 409)
     try:
         items, kind, need = build_items(action, form, d)
-    except ActionError as e:
+    except (ActionError, Unsupported) as e:
         return _nocache({"error": str(e)}, 409)
+    except HTTPException as e:
+        if e.status_code == 403:     # e.g. an app or profile the device didn't report
+            return _nocache({"error": "not on this device (as last reported) - refresh the inventory first"}, 409)
+        raise
     ok, pushfail, pin = send_items(d, items, kind, need, who, ip)
     if not ok:
         return _nocache({"error": "device is not approved yet"}, 409)
-    out = {"queued": True, "push": "failed - the device gets it at its next check-in" if pushfail else "sent"}
+    out = {"queued": True, "push": "failed - the device gets it at its next check-in" if pushfail else "sent",
+           "summary": "; ".join(i[2] for i in items)}
     if pin:
         out["pin"] = pin                                   # Mac lock: needed to unlock it again
     return _nocache(out)

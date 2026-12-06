@@ -6,6 +6,7 @@ import binascii
 import json
 import plistlib
 import re
+import threading
 import time
 
 from . import commands, db
@@ -13,6 +14,45 @@ from . import commands, db
 _UDID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 MAX_APPS = 3000
 MAX_PROFILES = 300
+
+# after the device confirms one of these, the inventory is read again (profiles, apps, security state change)
+REFRESH_AFTER = {"InstallProfile", "RemoveProfile", "InstallApplication", "RemoveApplication",
+                 "InstallEnterpriseApplication"}
+REFRESH_DELAY = 15          # seconds: give the device time to apply the change before asking
+_refresh_lock = threading.Lock()
+_refresh_timers = {}        # udid -> Timer; several confirmations in a row lead to one refresh
+
+
+def schedule_refresh(udid, enqueue, delay=None):
+    """Reads the inventory of this device again `delay` seconds after the last confirmed change."""
+    def run():
+        with _refresh_lock:
+            if _refresh_timers.get(udid) is not timer:
+                return                          # replaced by a newer confirmation
+            _refresh_timers.pop(udid, None)
+        try:
+            with db.conn() as c:
+                row = c.execute("SELECT platform, status FROM devices WHERE udid=?", (udid,)).fetchone()
+                if not row or row["status"] == "removed":
+                    return
+                # an inventory request that the device hasn't answered yet is enough
+                if c.execute("""SELECT 1 FROM commands WHERE udid=? AND request_type='DeviceInformation'
+                                AND status IN ('queued','NotNow') AND created > ?""",
+                             (udid, time.time() - 120)).fetchone():
+                    return
+            for rt, cmd, summary in commands.inventory(row["platform"] or "macos"):
+                enqueue(udid, rt, cmd, summary, "system")
+        except Exception as e:                  # a timer thread must never take the app down
+            print("refresh after change:", e, flush=True)
+
+    timer = threading.Timer(REFRESH_DELAY if delay is None else delay, run)
+    timer.daemon = True
+    with _refresh_lock:
+        old = _refresh_timers.get(udid)
+        if old:
+            old.cancel()
+        _refresh_timers[udid] = timer
+    timer.start()
 
 
 def _raw(event_part):
@@ -96,6 +136,7 @@ def handle(event, enqueue):
         p = _raw(ae)
         status = _s(ae.get("status") or p.get("Status"), 40) or ""
         cid = _s(ae.get("command_uuid") or p.get("CommandUUID"), 64)
+        refresh = False
         with db.tx() as c:
             if not c.execute("SELECT 1 FROM devices WHERE udid=?", (udid,)).fetchone():
                 return
@@ -128,6 +169,9 @@ def handle(event, enqueue):
                        err, now, cid))
             if status == "Acknowledged":
                 _store_result(c, udid, cmd["request_type"], p, now)
+                refresh = cmd["request_type"] in REFRESH_AFTER
+        if refresh:
+            schedule_refresh(udid, enqueue)
 
 
 def _store_result(c, udid, rt, p, now):

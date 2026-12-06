@@ -1612,3 +1612,319 @@ def test_demo_mode_is_read_only(client, monkeypatch):
     monkeypatch.setattr(C.get(), "demo", False)
     client.cookies.clear()
     assert client.get("/admin/login", headers=outside).status_code == 404      # normal mode: LAN only again
+
+
+# ---------------- inventory refresh after changes, app removal, enforced updates (DDM), profile editing ----------------
+def ack(client, udid, cid, extra=None):
+    raw = {"Status": "Acknowledged", "CommandUUID": cid, "UDID": udid, **(extra or {})}
+    ev = {"topic": "mdm.Connect", "acknowledge_event": {"udid": udid, "command_uuid": cid, "status": "Acknowledged",
+          "raw_payload": base64.b64encode(plistlib.dumps(raw)).decode()}}
+    assert hook(client, ev).status_code == 200
+
+
+def sent_types(udid=None):
+    return [cmd["Command"]["RequestType"] for u, cmd in SENT if udid is None or u == udid]
+
+
+def ready_iphone(client):
+    csrf = login(client)
+    enroll_iphone(client)
+    client.post(f"/admin/devices/{IPHONE}/approve", headers=LAN, data={"csrf": csrf})
+    with db.conn() as c:
+        c.execute("UPDATE devices SET os_version='26.1', status='approved' WHERE udid=?", (IPHONE,))
+    set_info(IPHONE, IsSupervised=True, ProductName="iPhone15,2", TimeZone="Europe/Zurich")
+    return csrf
+
+
+def test_inventory_refresh_after_confirmed_profile(client, monkeypatch):
+    from mdmapp import webhook
+    monkeypatch.setattr(webhook, "REFRESH_DELAY", 0.3)
+    csrf = ready_iphone(client)
+    r = client.post(f"/admin/devices/{IPHONE}/profile-upload", headers=LAN, data={"csrf": csrf}, files={"file": (
+        "w.mobileconfig", plistlib.dumps({"PayloadType": "Configuration", "PayloadIdentifier": "t.webclip", "PayloadUUID": "U1",
+                                           "PayloadVersion": 1, "PayloadDisplayName": "Clip", "PayloadContent": [
+                                               {"PayloadType": "com.apple.webClip.managed", "PayloadIdentifier": "t.webclip.1",
+                                                "PayloadUUID": "U2", "PayloadVersion": 1, "Label": "x", "URL": "https://x.test"}]}),
+        "application/xml")}, follow_redirects=False)
+    assert r.status_code == 303
+    cid = [cmd["CommandUUID"] for u, cmd in SENT if cmd["Command"]["RequestType"] == "InstallProfile"][-1]
+    with db.conn() as c:       # earlier inventory requests were answered (an unanswered one would make the refresh wait)
+        c.execute("UPDATE commands SET status='Acknowledged' WHERE udid=? AND uuid!=?", (IPHONE, cid))
+    SENT.clear()
+    ack(client, IPHONE, cid)
+    assert SENT == []                                      # not right away ...
+    time.sleep(0.8)
+    assert sent_types(IPHONE) == ["DeviceInformation", "SecurityInfo", "InstalledApplicationList", "ProfileList"]
+    # two confirmations close together -> one refresh
+    SENT.clear()
+    with db.conn() as c:
+        c.execute("UPDATE commands SET status='Acknowledged' WHERE udid=?", (IPHONE,))
+        for i in (1, 2):
+            c.execute("INSERT INTO commands (uuid, udid, request_type, summary, created_by, created) VALUES (?,?,?,?,?,?)",
+                      (f"RM-{i}", IPHONE, "RemoveApplication", "x", "t", time.time()))
+    ack(client, IPHONE, "RM-1")
+    ack(client, IPHONE, "RM-2")
+    time.sleep(0.8)
+    assert sent_types(IPHONE).count("DeviceInformation") == 1
+    # an Error answer does not trigger a refresh
+    SENT.clear()
+    with db.conn() as c:
+        c.execute("UPDATE commands SET status='Acknowledged' WHERE udid=?", (IPHONE,))
+        c.execute("INSERT INTO commands (uuid, udid, request_type, summary, created_by, created) VALUES (?,?,?,?,?,?)",
+                  ("RM-3", IPHONE, "InstallProfile", "x", "t", time.time()))
+    hook(client, {"topic": "mdm.Connect", "acknowledge_event": {"udid": IPHONE, "command_uuid": "RM-3", "status": "Error",
+          "raw_payload": base64.b64encode(plistlib.dumps({"Status": "Error", "CommandUUID": "RM-3"})).decode()}})
+    time.sleep(0.6)
+    assert SENT == []
+
+
+def test_remove_several_apps(client):
+    csrf = ready_iphone(client)
+    apps = [{"name": n, "id": f"com.example.{n}", "version": "1"} for n in ("one", "two", "three")]
+    with db.conn() as c:
+        c.execute("UPDATE devices SET apps=? WHERE udid=?", (json.dumps(apps), IPHONE))
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert 'id="appsform"' in page and 'class="appsel"' in page and "Remove selected" in page
+    SENT.clear()
+    r = client.post(f"/admin/devices/{IPHONE}/app-remove", headers=LAN, follow_redirects=False,
+                    data={"csrf": csrf, "bundle_id": ["com.example.one", "com.example.three"]})
+    assert r.status_code == 303 and "apps=1" in r.headers["location"]
+    assert [c["Command"].get("Identifier") for u, c in SENT] == ["com.example.one", "com.example.three"]
+    # the row's own button removes only that app, even if others are ticked
+    SENT.clear()
+    client.post(f"/admin/devices/{IPHONE}/app-remove", headers=LAN, data={"csrf": csrf, "bundle_id": ["com.example.one"],
+                                                                        "only": "com.example.two"})
+    assert [c["Command"].get("Identifier") for u, c in SENT] == ["com.example.two"]
+    # an app the device didn't report is refused (nothing sent), and nothing ticked is an error
+    SENT.clear()
+    r = client.post(f"/admin/devices/{IPHONE}/app-remove", headers=LAN, follow_redirects=False,
+                    data={"csrf": csrf, "bundle_id": ["com.example.one", "com.evil"]})
+    assert r.status_code == 403 and SENT == []
+    r = client.post(f"/admin/devices/{IPHONE}/app-remove", headers=LAN, data={"csrf": csrf})
+    assert "Tick the apps" in r.text and SENT == []
+
+
+def ddm(client, endpoint, body=b"", udid=IPHONE, key=b"hmackey", typ="Device"):
+    sig = base64.b64encode(hmac.new(key, body, hashlib.sha256).digest()).decode()
+    h = {"X-Hmac-Signature": sig, "X-Enrollment-ID": udid, "X-Enrollment-Type": typ}
+    if body:
+        return client.put(f"/internal/ddm/{endpoint}", content=body, headers={**h, "Content-Type": "application/json"})
+    return client.get(f"/internal/ddm/{endpoint}", headers=h)
+
+
+def test_enforced_os_update(client):
+    from mdmapp import config as C, osfeed
+    csrf = ready_iphone(client)
+    feed = {"fetched": time.time(), "macOS": [{"version": "26.2", "devices": ["J514sAP"]}],
+            "iOS": [{"version": "26.2", "devices": ["iPhone15,2"]}, {"version": "27.1", "devices": ["iPhone15,2", "iPhone17,1"]},
+                    {"version": "27.2", "devices": ["iPhone17,1"]}, {"version": "26.0", "devices": ["iPhone15,2"]}]}
+    with open(os.path.join(C.get().data_dir, "macos-versions.json"), "w") as f:
+        json.dump(feed, f)
+    osfeed._cache["mtime"] = 0
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert 'action="/admin/devices/' + IPHONE + '/osupdate"' in page
+    assert ">iOS 27.1<" in page and ">iOS 26.2<" in page and "27.2" not in page and ">iOS 26.0<" not in page
+    # a version Apple doesn't offer for this model is refused
+    SENT.clear()
+    r = client.post(f"/admin/devices/{IPHONE}/osupdate", headers=LAN, data={"csrf": csrf, "version": "27.2", "when": "asap"})
+    assert "not offered" in r.text and SENT == []
+    r = client.post(f"/admin/devices/{IPHONE}/osupdate", headers=LAN, data={"csrf": csrf, "version": "27.1", "when": "custom",
+                                                                          "at": "2020-01-01T10:00"})
+    assert "in the past" in r.text and SENT == []
+    import datetime as dt
+    day = (dt.date.today() + dt.timedelta(days=30)).isoformat()
+    r = client.post(f"/admin/devices/{IPHONE}/osupdate", headers=LAN, follow_redirects=False,
+                    data={"csrf": csrf, "version": "27.1", "when": "custom", "at": f"{day}T22:30"})
+    assert r.status_code == 303, re.findall(r"flash err\">([^<]*)", r.text)
+    assert r.headers["location"].endswith("#osupdate")
+    (u, cmd), = SENT
+    assert cmd["Command"]["RequestType"] == "DeclarativeManagement"
+    tokens = json.loads(cmd["Command"]["Data"])["SyncTokens"]
+    # NanoMDM forwards the device's DDM check-ins: unsigned or user channel requests are refused
+    assert ddm(client, "tokens", key=b"wrong").status_code == 401
+    assert ddm(client, "tokens", typ="User").status_code == 404
+    assert ddm(client, "tokens", udid="AAAAAAAA-0000-0000-0000-000000000000").status_code == 404
+    t = ddm(client, "tokens").json()["SyncTokens"]
+    assert t["DeclarationsToken"] == tokens["DeclarationsToken"] and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", t["Timestamp"])
+    items = ddm(client, "declaration-items").json()
+    assert items["DeclarationsToken"] == tokens["DeclarationsToken"]
+    assert set(items["Declarations"]) == {"Activations", "Configurations", "Assets", "Management"}
+    confs = {x["Identifier"]: x["ServerToken"] for x in items["Declarations"]["Configurations"]}
+    up_id = [i for i in confs if i.endswith(".ddm.osupdate")][0]
+    decl = ddm(client, f"declaration/configuration/{up_id}").json()
+    assert decl["Type"] == "com.apple.configuration.softwareupdate.enforcement.specific"
+    assert decl["Payload"] == {"TargetOSVersion": "27.1", "TargetLocalDateTime": f"{day}T22:30:00"}
+    assert decl["ServerToken"] == confs[up_id]
+    act = items["Declarations"]["Activations"][0]
+    a = ddm(client, f"declaration/activation/{act['Identifier']}").json()
+    assert a["Type"] == "com.apple.activation.simple" and sorted(a["Payload"]["StandardConfigurations"]) == sorted(confs)
+    st = [i for i in confs if i.endswith(".ddm.status")][0]
+    sub = ddm(client, f"declaration/configuration/{st}").json()
+    assert {"Name": "softwareupdate.install-state"} in sub["Payload"]["StatusItems"]
+    assert ddm(client, "declaration/configuration/nope").status_code == 404
+    # status reports (partial ones are merged)
+    rep = {"StatusItems": {"softwareupdate": {"install-state": "downloading", "pending-version": {"os-version": "27.1"}},
+                           "management": {"declarations": {"configurations": [{"identifier": up_id, "active": True, "valid": "valid"}]}}},
+           "Errors": [], "FullReport": True}
+    assert ddm(client, "status", json.dumps(rep).encode()).status_code == 200
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert "<b>downloading</b>" in page and f"{day} 22:30:00" in page and "pending on the device: iOS 27.1" in page
+    ddm(client, "status", json.dumps({"StatusItems": {"softwareupdate": {"install-state": "failed", "failure-reason":
+                                                                         {"count": 1, "reason": "Not enough storage"}}},
+                                      "Errors": []}).encode())
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert "failed: Not enough storage" in page and "pending on the device: iOS 27.1" in page   # merged
+    # changing the deadline changes the tokens; the device is told to sync
+    SENT.clear()
+    client.post(f"/admin/devices/{IPHONE}/osupdate", headers=LAN, data={"csrf": csrf, "version": "27.1", "when": "tomorrow"})
+    new = json.loads(SENT[0][1]["Command"]["Data"])["SyncTokens"]["DeclarationsToken"]
+    assert new != tokens["DeclarationsToken"]
+    decl = ddm(client, f"declaration/configuration/{up_id}").json()
+    assert decl["Payload"]["TargetLocalDateTime"].endswith("T08:00:00")
+    # installed: shown as done; cancel removes the declaration
+    with db.conn() as c:
+        c.execute("UPDATE devices SET os_version='27.1' WHERE udid=?", (IPHONE,))
+    assert '<span class="good"><b>installed</b>' in client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    SENT.clear()
+    client.post(f"/admin/devices/{IPHONE}/osupdate-cancel", headers=LAN, data={"csrf": csrf})
+    assert sent_types() == ["DeclarativeManagement"]
+    ids = [x["Identifier"] for x in ddm(client, "declaration-items").json()["Declarations"]["Configurations"]]
+    assert not any(i.endswith(".ddm.osupdate") for i in ids) and any(i.endswith(".ddm.status") for i in ids)
+    # too old for DDM updates
+    with db.conn() as c:
+        c.execute("UPDATE devices SET os_version='16.7' WHERE udid=?", (IPHONE,))
+    SENT.clear()
+    r = client.post(f"/admin/devices/{IPHONE}/osupdate", headers=LAN, data={"csrf": csrf, "version": "26.2", "when": "asap"})
+    assert "needs iOS 17" in r.text and SENT == []
+    with db.conn() as c:
+        c.execute("UPDATE devices SET os_version='26.1' WHERE udid=?", (IPHONE,))
+
+
+def test_deadline_presets():
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    from mdmapp import ddm as D
+    now = dt.datetime(2026, 12, 6, 23, 10, tzinfo=ZoneInfo("Europe/Zurich"))
+    info = {"TimeZone": "America/New_York"}
+    ny = now.astimezone(ZoneInfo("America/New_York"))          # 17:10 in New York
+    assert D.deadline("asap", "", info, ny) == "2026-12-06T17:25:00"
+    assert D.deadline("tonight", "", info, ny) == "2026-12-06T22:00:00"
+    assert D.deadline("tonight", "", {}, now) == "2026-12-07T22:00:00"        # 23:10 in Zurich: tomorrow evening
+    assert D.deadline("tomorrow", "", {}, now) == "2026-12-07T08:00:00"
+    with pytest.raises(ValueError):
+        D.deadline("custom", "2027-13-01T10:00", {}, now)
+    with pytest.raises(ValueError):
+        D.deadline("whenever", "", {}, now)
+
+
+def test_edit_and_repush_profile(client):
+    from mdmapp import profiles as P, secretbox
+    csrf = ready_iphone(client)
+    r = client.post("/admin/profiles/new", headers=LAN, follow_redirects=False, data={
+        "csrf": csrf, "ptype": "passcode", "name": "Code", "platform": "ios", "minLength": "6", "allowSimple": "1"})
+    assert r.status_code == 303
+    with db.conn() as c:
+        row = c.execute("SELECT * FROM config_profiles WHERE name='Code'").fetchone()
+    pid, ident = row["id"], row["identifier"]
+    form = client.get(f"/admin/profiles/{pid}/edit", headers=LAN).text
+    assert "Edit profile" in form and 'value="Code"' in form and '"minLength": ["6"]' in form and "prefill.js" in form
+    # deploy to the iPhone, then edit: same identifier, new content
+    client.post("/admin/profiles/deploy", headers=LAN, data={"csrf": csrf, "pid": str(pid), "udid": IPHONE})
+    with db.conn() as c:
+        c.execute("UPDATE commands SET status='Acknowledged' WHERE udid=?", (IPHONE,))
+    r = client.post(f"/admin/profiles/{pid}/edit", headers=LAN, follow_redirects=False,
+                    data={"csrf": csrf, "ptype": "passcode", "name": "Code v2", "platform": "ios", "minLength": "8"})
+    assert r.status_code == 303
+    with db.conn() as c:
+        row = c.execute("SELECT * FROM config_profiles WHERE id=?", (pid,)).fetchone()
+    pl = plistlib.loads(base64.b64decode(secretbox.open_(row["payload_enc"])))
+    assert row["identifier"] == ident == pl["PayloadIdentifier"] and row["name"] == "Code v2"
+    assert pl["PayloadContent"][0]["minLength"] == 8 and pl["PayloadContent"][0]["allowSimple"] is False
+    lst = client.get("/admin/profiles", headers=LAN).text
+    assert "1 device(s) still have the old version" in lst and f'href="/admin/profiles/{pid}/edit"' in lst
+    # re-push from the library: remove first, then install the new version
+    SENT.clear()
+    client.post("/admin/profiles/repush", headers=LAN, data={"csrf": csrf, "pid": str(pid)})
+    assert sent_types(IPHONE) == ["RemoveProfile", "InstallProfile"]
+    assert SENT[0][1]["Command"]["Identifier"] == ident
+    assert plistlib.loads(SENT[1][1]["Command"]["Payload"])["PayloadContent"][0]["minLength"] == 8
+    # re-push / remove buttons on the device page for profiles from the library
+    with db.conn() as c:
+        c.execute("UPDATE devices SET profiles=? WHERE udid=?", (json.dumps(
+            [{"id": ident, "name": "Code v2", "managed": True}, {"id": "other.thing", "name": "Other", "managed": True}]), IPHONE))
+    save_wifi(client, csrf, {"name": "Home", "ssid": "Home", "security": "WPA2", "password": "pw123456"})
+    page = client.get(f"/admin/devices/{IPHONE}", headers=LAN).text
+    assert page.count("libprofile-repush") == 1 and "Add to this iPhone" in page and "Profiles on this iPhone" in page
+    SENT.clear()
+    client.post(f"/admin/devices/{IPHONE}/libprofile-repush", headers=LAN, data={"csrf": csrf, "lib_profile": str(pid)})
+    assert sent_types(IPHONE) == ["RemoveProfile", "InstallProfile"]
+    # secrets are never sent back to the browser and are kept when left empty
+    r = client.post("/admin/profiles/new", headers=LAN, follow_redirects=False, data={
+        "csrf": csrf, "ptype": "mail", "name": "Mail", "platform": "ios", "email": "a@b.test", "inhost": "imap.b.test",
+        "outhost": "smtp.b.test", "password": "s3cret-pw", "inssl": "1", "outssl": "1"})
+    with db.conn() as c:
+        mrow = c.execute("SELECT * FROM config_profiles WHERE name='Mail'").fetchone()
+    form = client.get(f"/admin/profiles/{mrow['id']}/edit", headers=LAN).text
+    assert "s3cret-pw" not in form and "Saved passwords" in form
+    client.post(f"/admin/profiles/{mrow['id']}/edit", headers=LAN, data={
+        "csrf": csrf, "ptype": "mail", "name": "Mail", "platform": "ios", "email": "a@b.test", "inhost": "imap2.b.test",
+        "outhost": "smtp.b.test", "password": "", "inssl": "1", "outssl": "1"})
+    with db.conn() as c:
+        mrow = c.execute("SELECT * FROM config_profiles WHERE name='Mail'").fetchone()
+    raw = base64.b64decode(secretbox.open_(mrow["payload_enc"]))
+    assert b"s3cret-pw" in raw and b"imap2.b.test" in raw
+    # the deploy page shows labels
+    with db.conn() as c:
+        c.execute("UPDATE devices SET label='Bennos Phone' WHERE udid=?", (IPHONE,))
+    dep = client.post("/admin/profiles/choose", headers=LAN, data={"csrf": csrf, "pid": str(pid)}).text
+    assert "Bennos Phone" in dep
+    # custom profile: editing without a new file keeps it
+    custom = plistlib.dumps({"PayloadType": "Configuration", "PayloadIdentifier": "t.custom", "PayloadUUID": "C1", "PayloadVersion": 1,
+                             "PayloadDisplayName": "C", "PayloadContent": []})
+    client.post("/admin/profiles/new", headers=LAN, data={"csrf": csrf, "ptype": "custom", "name": "Cust", "platform": "all"},
+                files={"file": ("c.mobileconfig", custom, "application/xml")})
+    with db.conn() as c:
+        crow = c.execute("SELECT * FROM config_profiles WHERE name='Cust'").fetchone()
+    r = client.post(f"/admin/profiles/{crow['id']}/edit", headers=LAN, follow_redirects=False,
+                    data={"csrf": csrf, "ptype": "custom", "name": "Cust 2", "platform": "all"},
+                    files={"file": ("", b"", "application/octet-stream")})
+    assert r.status_code == 303
+    with db.conn() as c:
+        crow2 = c.execute("SELECT * FROM config_profiles WHERE id=?", (crow["id"],)).fetchone()
+    assert crow2["payload_enc"] and base64.b64decode(secretbox.open_(crow2["payload_enc"])) == custom and crow2["name"] == "Cust 2"
+
+
+def test_api_new_actions(client):
+    csrf = ready_iphone(client)
+    act, ro = _token("actions"), _token("read")
+    H = lambda t: t                      # _token() already returns the request headers
+    post = lambda action, body=None, t=act: client.post(f"/api/v1/devices/{IPHONE}/actions/{action}", headers=H(t), json=body or {})
+    with db.conn() as c:
+        c.execute("UPDATE devices SET apps=? WHERE udid=?", (json.dumps([{"name": "A", "id": "com.example.a"}]), IPHONE))
+    assert post("lostmode", {"message": "x"}, ro).status_code == 403                    # read-only token
+    assert post("lostmode", {"message": "x"}).status_code == 400                        # needs confirm
+    SENT.clear()
+    r = post("lostmode", {"message": "Return to IT", "phone": "+41", "confirm": True})
+    assert r.status_code == 200 and sent_types(IPHONE) == ["EnableLostMode", "DeviceInformation"]
+    SENT.clear()
+    assert post("app-remove", {"apps": ["com.example.a"], "confirm": True}).status_code == 200
+    assert sent_types(IPHONE) == ["RemoveApplication"]
+    r = post("app-remove", {"apps": ["com.evil"], "confirm": True})
+    assert r.status_code == 409 and "refresh the inventory" in r.json()["error"]
+    assert post("erase", {"confirm": True}).status_code == 404                           # stays in the web interface
+    lib = client.get("/api/v1/library", headers=H(ro)).json()
+    assert set(lib) == {"profiles", "wifi", "packages", "store_apps"}
+    pid = [p["id"] for p in lib["profiles"] if p["platform"] in ("all", "ios")][0]
+    SENT.clear()
+    r = client.post(f"/api/v1/profiles/{pid}/deploy", headers=H(act), json={"devices": [IPHONE]})
+    assert r.status_code == 200 and r.json()["done"] and sent_types(IPHONE) == ["InstallProfile"]
+    assert client.post(f"/api/v1/profiles/{pid}/deploy", headers=H(act), json={}).status_code == 400
+    SENT.clear()
+    assert client.post(f"/api/v1/profiles/{pid}/repush", headers=H(act), json={}).json()["done"]
+    assert sent_types(IPHONE) == ["RemoveProfile", "InstallProfile"]
+    d = client.get(f"/api/v1/devices/{IPHONE}", headers=H(ro)).json()
+    assert d["supervised"] is True and "os_update" in d and "available" in d["os_update"]
+    r = client.post(f"/api/v1/devices/{IPHONE}/label", headers=H(act), json={"label": "Lager 3"})
+    assert r.json() == {"label": "Lager 3"}
+    assert client.post(f"/api/v1/devices/{IPHONE}/label", headers=H(act), json={"label": "<b>"}).status_code == 400
+    client.post(f"/api/v1/devices/{IPHONE}/label", headers=H(act), json={"label": ""})

@@ -1,5 +1,7 @@
 # OMDM – Open Mobile Device Management
 
+**Website:** [omdm.dammisiech.ch](https://omdm.dammisiech.ch) &nbsp;·&nbsp; **Live demo:** [demo.omdm.dammisiech.ch](https://demo.omdm.dammisiech.ch) – try it in your browser, no install or sign-up (made-up devices, changes are switched off)
+
 **Self-hosted device management for Macs, iPhones, iPads and Windows PCs.** Free and open source (MIT) –
 for companies, schools, families and anyone who wants their own MDM instead of a cloud subscription.
 
@@ -12,6 +14,8 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 - Device list with online / asleep / offline state, labels, compliance, public IP and approximate location
 - Detailed inventory: OS version (flags missing updates - Apple's feed for Macs/iPhones, Microsoft's release health for Windows), storage, FileVault / BitLocker, firewall, Defender, TPM, network adapters, installed apps …
 - Actions: lock, restart, shut down, erase, refresh inventory, unenroll – one device or many at once
+- Enforced OS updates for iPhones/iPads and Macs (declarative device management): a version and a deadline, with progress
+- Supervised iPhones/iPads (Apple Configurator or Apple Business Manager): restart / shut down, Lost Mode, Bluetooth
 - Windows: lock by blocking sign-in, restart, wipe, cancel queued commands
 - iPhone data roaming and Personal Hotspot on/off, Bluetooth on/off for Macs
 - Supervised iPhones/iPads: Lost Mode with lock-screen message, sound and location on a map; App Store apps with managed app settings (also per device)
@@ -20,14 +24,14 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 **Configuration**
 - Profile library with templates: passcode, all of Apple's restrictions, Wi-Fi (incl. WPA2/3 Enterprise), certificates, VPN (IKEv2, WireGuard), mail, Exchange, notifications, web clips, firewall, screen lock, automatic updates, custom `.mobileconfig`
 - **Windows policies**: the complete Policy CSP list (3600+ settings incl. Group Policy) with search and Microsoft's descriptions
-- Deploy to selected devices, see per device what is installed, remove again
+- Deploy to selected devices, see per device what is installed, edit, re-push, remove again
 - Optional auto-deploy to newly approved devices (off by default)
 - Mac software: upload signed `.pkg` installers and deploy them
 
 **Overview & control**
 - Dashboard with charts, compliance rules, app inventory across all devices, CSV export
 - Audit log with filters, health page, REST API with read-only or read + actions tokens
-- [`omdm` command-line tool](cli/README.md)
+- [`omdm` command-line tool](cli/README.md) and REST API: devices, Lost Mode, OS updates, profiles, apps, Wi-Fi, packages
 - Admin roles (viewer / helpdesk / admin), passkeys, TOTP
 
 ## How it fits together
@@ -85,7 +89,8 @@ Command-line tool for scripts and power users: **[cli/README.md](cli/README.md)*
 
 ## Limits – honestly
 
-- Without Apple Business Manager, Apple devices are not *supervised*: some features (forced OS updates on Macs, restarting iPhones, Lost Mode and device location, switching Bluetooth on iPhones) need supervision. The device page shows them only for supervised devices (and marks them "supervised only" while a device hasn't reported it yet).
+- iPhones/iPads enrolled with the link are not *supervised*. Restarting, Lost Mode and location, App Store apps and switching Bluetooth need supervision. Without Apple Business Manager you can supervise an iPhone/iPad with the free **Apple Configurator** (Mac, USB cable; erases the device): *Prepare → Manual configuration → Supervise devices*, then enroll it with the OMDM link. Macs enrolled with macOS 11 or later are supervised automatically. The device page shows supervised-only features only for supervised devices (and marks them "supervised only" while a device hasn't reported it yet).
+- Without Apple Business Manager (Automated Device Enrollment) the user can always remove the MDM profile in Settings, and erasing the device ends management - Apple only allows a non-removable MDM profile and re-enrollment after a reset with ABM.
 - App Store apps: only on supervised iPhones/iPads - Apple refuses App Store installs on unsupervised ones ("NotSupported"). Paid apps and Mac App Store apps need Apple Business (Apps and Books), which OMDM doesn't connect to.
 - Windows needs Pro, Enterprise or Education (Home can't be managed by any MDM). Windows has no native remote lock yet; OMDM blocks sign-in and restarts instead.
 - Windows PCs check in on a schedule (default every 5 minutes) instead of push.

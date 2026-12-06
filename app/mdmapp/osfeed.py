@@ -90,6 +90,19 @@ def status(os_version, device_id=None, platform="macos"):
     return {"state": "current", "latest": os_version, "newest": newest}
 
 
+def available(os_version, device_id=None, platform="macos"):
+    """Newer OS versions Apple currently offers for this device (newest first). Only versions in Apple's feed can
+    be enforced (apple/device-management: softwareupdate.enforcement.specific notes)."""
+    feed = _load()
+    mine = vt(os_version)
+    if not feed or not mine:
+        return []
+    rows = feed.get("iOS" if platform == "ios" else "macOS") or []
+    if device_id:
+        rows = [r for r in rows if device_id in r["devices"]]
+    return sorted({r["version"] for r in rows if vt(r["version"]) > mine}, key=vt, reverse=True)
+
+
 def loop(stop):
     while True:
         try:

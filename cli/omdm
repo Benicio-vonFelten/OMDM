@@ -11,8 +11,12 @@ Uses the REST API with an API token (Admins -> API tokens). Only Python 3.8+ is 
   omdm lock "Tom's MacBook" --message "Please call IT" --phone "+41 44 000 00 00"
   omdm restart ACC-PC01
   omdm hotspot "Lea's iPhone" off     # also: roaming on|off (iPhone with SIM), bluetooth on|off (Mac)
+  omdm lostmode "Lea's iPhone" on --message "Please return to IT" --phone "+41 44 000 00 00"
+  omdm update "Lea's iPhone" latest --by tonight     # enforce an OS update (omdm update DEVICE shows the choices)
+  omdm profile deploy Passcode "Lea's iPhone"        # also: profile list | repush | remove
+  omdm uninstall "Lea's iPhone" com.example.app      # remove apps (installed by OMDM)
 
-Actions need a token with "read + actions". Erase and unenroll are only in the web interface (2FA).
+Actions need a token with "read + actions". Erase, unenroll and custom commands are only in the web interface (2FA).
 """
 import argparse
 import configparser
@@ -26,7 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.0"
+VERSION = "1.1"
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "omdm", "config")
 ACTIONS = {"refresh": "Refresh inventory", "lock": "Lock", "unlock": "Unlock (Windows)", "restart": "Restart",
            "shutdown": "Shut down", "cancel": "Cancel a queued command (Windows)"}
@@ -199,6 +203,17 @@ def cmd_show(a):
         bt = d["bluetooth_last_set"]
         facts.append(("Bluetooth", f"{'on' if bt['on'] else 'off'} (set by OMDM {ago(bt['when'])})" if bt
                       else "unknown (Apple doesn't report it)"))
+    if d.get("supervised") is not None:
+        facts.append(("Supervised", "yes" if d["supervised"] else "no"))
+    if d.get("lost_mode"):
+        lm = d.get("lost_mode_location") or {}
+        facts.append(("Lost Mode", ("ON", "red")))
+        if lm:
+            facts.append(("Last location", f"{lm['lat']}, {lm['lon']} ({ago(lm.get('at'))}) "
+                                           f"https://www.openstreetmap.org/?mlat={lm['lat']}&mlon={lm['lon']}#map=17/{lm['lat']}/{lm['lon']}"))
+    up = (d.get("os_update") or {}).get("enforced")
+    if up:
+        facts.append(("OS update", f"{up['version']} by {up['deadline'].replace('T', ' ')} (device time) - {up.get('status') or '?'}"))
     w = max(len(k) for k, _ in facts)
     for k, v in facts:
         if v:
@@ -212,6 +227,16 @@ def cmd_show(a):
 
 
 def cmd_apps(a):
+    if a.device:                                   # the apps on one device (bundle IDs for: omdm uninstall)
+        cfg = load_config()
+        d = call("GET", "/api/v1/devices/" + urllib.parse.quote(find_device(a.device, cfg)["udid"]), cfg=cfg)
+        apps = [x for x in d.get("apps") or [] if not a.search or a.search.lower() in (str(x.get("name")) + str(x.get("id"))).lower()]
+        if a.json:
+            print(json.dumps(apps, indent=2))
+            return
+        table([[x.get("name") or "", x.get("id") or "", x.get("version") or ""]
+               for x in sorted(apps, key=lambda x: str(x.get("name")).lower())], ["APP", "ID", "VERSION"])
+        return
     apps = call("GET", "/api/v1/apps")["apps"]
     if a.search:
         apps = [x for x in apps if a.search.lower() in (x["name"] + x["id"]).lower()]
@@ -253,6 +278,184 @@ def cmd_action(a):
         print(paint(f"Unlock PIN for this Mac: {r['pin']}", "bold"), "(also shown on the device page)")
 
 
+# ---------------- library (profiles, Wi-Fi, packages, App Store apps) ----------------
+def library(cfg):
+    return call("GET", "/api/v1/library", cfg=cfg)
+
+
+def find_in(items, query, what):
+    q = str(query).lower()
+    exact = [x for x in items if q in (str(x.get("id")), str(x.get("name", "")).lower(), str(x.get("ssid", "")).lower())]
+    hits = exact or [x for x in items if q in str(x.get("name", "")).lower()]
+    if not hits:
+        raise Fail(f'no {what} matches "{query}"')
+    if len(hits) > 1:
+        raise Fail(f'"{query}" matches {len(hits)} {what}s ({", ".join(x["name"] for x in hits[:8])}) - be more specific')
+    return hits[0]
+
+
+def confirm(what, a, name):
+    if a.yes:
+        return
+    if not sys.stdin.isatty():
+        raise Fail(f"{what}: add --yes to confirm (no terminal to ask)")
+    if input(f"{what}? Type the name to confirm [{name}]: ").strip() != name:
+        raise Fail("cancelled")
+
+
+def device_action(d, action, body, cfg):
+    r = call("POST", f"/api/v1/devices/{urllib.parse.quote(d['udid'])}/actions/{action}", body, cfg=cfg)
+    print(paint("queued", "green"), "-", r.get("summary") or r.get("push") or "the device gets it at its next check-in")
+    return r
+
+
+def cmd_library(a):
+    lib = library(load_config())
+    if a.json:
+        print(json.dumps(lib, indent=2))
+        return
+    print(paint("Profiles", "bold"))
+    table([[str(p["id"]), p["name"], p.get("platform_name") or p["platform"], p.get("type_name") or p["type"],
+            str(len(p.get("on_devices") or []))] for p in lib["profiles"]], ["ID", "NAME", "PLATFORM", "TYPE", "ON DEVICES"])
+    for key, title, cols in (("wifi", "Wi-Fi networks", ("name", "ssid", "security")),
+                             ("packages", "Mac packages", ("name", "version", "bundle_id")),
+                             ("store_apps", "App Store apps", ("name", "bundle_id"))):
+        print()
+        print(paint(title, "bold"))
+        table([[str(x["id"])] + [str(x.get(c) or "") for c in cols] for x in lib[key]], ["ID"] + [c.upper() for c in cols])
+
+
+def cmd_profile(a):
+    cfg = load_config()
+    if a.op == "list":
+        lib = library(cfg)
+        table([[str(p["id"]), p["name"], p.get("platform_name") or p["platform"], p.get("type_name") or p["type"],
+                str(len(p.get("on_devices") or []))] for p in lib["profiles"]], ["ID", "NAME", "PLATFORM", "TYPE", "ON DEVICES"])
+        return
+    if not a.profile:
+        raise Fail(f"profile {a.op} needs a PROFILE (name or ID - see: omdm profile list)")
+    prof = find_in(library(cfg)["profiles"], a.profile, "profile")
+    devs = [find_device(x, cfg) for x in a.devices]
+    if a.op == "deploy":
+        if not devs and not a.all:
+            raise Fail("profile deploy needs devices (or --all)")
+        r = call("POST", f"/api/v1/profiles/{prof['id']}/deploy",
+                 {"devices": [d["udid"] for d in devs], "all": bool(a.all)}, cfg=cfg)
+    elif devs:                                    # repush / remove on single devices
+        for d in devs:
+            if a.op == "remove":
+                confirm(f"Remove profile {prof['name']} from {d['display_name']}", a, d["display_name"])
+                device_action(d, "profile-remove", {"identifier": prof["identifier"], "confirm": True}, cfg)
+            else:
+                device_action(d, "libprofile-repush", {"profile": prof["id"]}, cfg)
+        return
+    else:                                         # every device that has it
+        n = len(prof.get("on_devices") or [])
+        if a.op == "remove":
+            confirm(f"Remove profile {prof['name']} from all {n} device(s)", a, prof["name"])
+        r = call("POST", f"/api/v1/profiles/{prof['id']}/{a.op}", {}, cfg=cfg)
+    for x in r.get("done") or []:
+        print(paint("queued", "green"), "-", x)
+    for x in r.get("skipped") or []:
+        print(paint("skipped", "yellow"), "-", x)
+    if not r.get("done") and not r.get("skipped"):
+        print(paint("(no device has this profile)", "grey"))
+
+
+def cmd_send(a):
+    """wifi / install / store: send something from the library to a device."""
+    cfg = load_config()
+    d = find_device(a.device, cfg)
+    lib = library(cfg)
+    key, field, what, action = {"wifi": ("wifi", "network", "Wi-Fi network", "wifi"),
+                                "install": ("packages", "package", "package", "install"),
+                                "store": ("store_apps", "app", "App Store app", "storeinstall")}[a.cmd]
+    item = find_in(lib[key], a.item, what)
+    device_action(d, action, {field: item["id"]}, cfg)
+
+
+def cmd_simple(a):
+    """approve / autoupdate / sound / locate"""
+    cfg = load_config()
+    d = find_device(a.device, cfg)
+    action = {"sound": "lostmode-sound"}.get(a.cmd, a.cmd)
+    if a.cmd == "approve":
+        call("POST", f"/api/v1/devices/{urllib.parse.quote(d['udid'])}/actions/approve", {}, cfg=cfg)
+        print(paint("approved", "green"), "-", d["display_name"])
+        return
+    device_action(d, action, {}, cfg)
+    if a.cmd == "locate":
+        print("The device answers when it is online - then: omdm show", repr(d["display_name"]))
+
+
+def cmd_label(a):
+    cfg = load_config()
+    d = find_device(a.device, cfg)
+    r = call("POST", f"/api/v1/devices/{urllib.parse.quote(d['udid'])}/label", {"label": a.label}, cfg=cfg)
+    print(paint("saved", "green"), "-", f"label {r['label']!r}" if r.get("label") else "label removed (device name is used)")
+
+
+def cmd_lostmode(a):
+    cfg = load_config()
+    d = find_device(a.device, cfg)
+    if a.state == "off":
+        device_action(d, "lostmode-off", {}, cfg)
+        return
+    if not (a.message or a.phone):
+        raise Fail("Lost Mode needs --message or --phone (shown on the lock screen)")
+    confirm(f"Lock {d['display_name']} in Lost Mode", a, d["display_name"])
+    device_action(d, "lostmode", {"confirm": True, "message": a.message or "", "phone": a.phone or "",
+                                  "footnote": a.footnote or ""}, cfg)
+
+
+def cmd_uninstall(a):
+    cfg = load_config()
+    d = find_device(a.device, cfg)
+    confirm(f"Remove {len(a.apps)} app(s) from {d['display_name']}", a, d["display_name"])
+    device_action(d, "app-remove", {"apps": a.apps, "confirm": True}, cfg)
+
+
+def cmd_update(a):
+    cfg = load_config()
+    d0 = find_device(a.device, cfg)
+    d = call("GET", "/api/v1/devices/" + urllib.parse.quote(d0["udid"]), cfg=cfg)
+    info = d.get("os_update")
+    if info is None:
+        raise Fail("enforced updates are only for Macs, iPhones and iPads")
+    osname = "iOS" if d["platform"] == "ios" else "macOS"
+    if a.cancel:
+        device_action(d, "osupdate-cancel", {}, cfg)
+        return
+    if not a.version:
+        up = info.get("enforced")
+        print(paint("Installed", "bold"), f"{osname} {d.get('os_version') or '?'}")
+        if up:
+            print(paint("Enforced ", "bold"), f"{osname} {up['version']} by {up['deadline'].replace('T', ' ')} (device time) - {up.get('status')}")
+        if info.get("not_possible"):
+            print(paint("Not possible:", "yellow"), info["not_possible"])
+        else:
+            print(paint("Available", "bold"), ", ".join(info.get("available") or []) or "nothing newer offered by Apple")
+            print(paint("Enforce:  omdm update DEVICE VERSION|latest --by asap|tonight|tomorrow|'YYYY-MM-DD HH:MM'", "grey"))
+        return
+    version = a.version
+    if version == "latest":
+        if not info.get("available"):
+            raise Fail("Apple offers nothing newer for this device")
+        version = info["available"][0]
+    by = (a.by or "asap").strip()
+    body = {"version": version}
+    if by in ("asap", "tonight", "tomorrow"):
+        body["when"] = by
+    else:
+        try:
+            t = dt.datetime.strptime(by.replace("T", " ")[:16], "%Y-%m-%d %H:%M")
+        except ValueError:
+            raise Fail("--by: asap, tonight, tomorrow or 'YYYY-MM-DD HH:MM' (the device's local time)")
+        body.update(when="custom", at=t.strftime("%Y-%m-%dT%H:%M"))
+    confirm(f"Enforce {osname} {version} on {d['display_name']} ({by}) - it installs and restarts by itself", a, d["display_name"])
+    device_action(d, "osupdate", body, cfg)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="omdm", description="Command-line tool for OMDM.",
                                 epilog="Docs: https://github.com/Benicio-vonFelten/omdm/blob/main/cli/README.md")
@@ -272,8 +475,9 @@ def main(argv=None):
     s = sub.add_parser("show", help="device details and recent commands")
     s.add_argument("device"), s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_show)
-    s = sub.add_parser("apps", help="installed apps across all devices")
-    s.add_argument("--search"), s.add_argument("--json", action="store_true")
+    s = sub.add_parser("apps", help="installed apps across all devices (or on one: --device)")
+    s.add_argument("--search"), s.add_argument("--device", help="list the apps on this device")
+    s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_apps)
     for name, text in ACTIONS.items():
         s = sub.add_parser(name, help=text.lower())
@@ -290,6 +494,47 @@ def main(argv=None):
         s.add_argument("device"), s.add_argument("state", choices=["on", "off"])
         s.add_argument("--yes", "-y", action="store_true", help="(no confirmation needed)")
         s.set_defaults(fn=cmd_action, action=name)
+    def yes(s):
+        s.add_argument("--yes", "-y", action="store_true", help="don't ask for confirmation")
+    s = sub.add_parser("library", help="profiles, Wi-Fi networks, packages and App Store apps you can send")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_library)
+    s = sub.add_parser("profile", help="library profiles: list | deploy | repush | remove")
+    s.add_argument("op", choices=["list", "deploy", "repush", "remove"])
+    s.add_argument("profile", nargs="?", help="profile name or ID")
+    s.add_argument("devices", nargs="*", help="devices (deploy: required unless --all; repush/remove: default = every device that has it)")
+    s.add_argument("--all", action="store_true", help="deploy: every device")
+    yes(s)
+    s.set_defaults(fn=cmd_profile)
+    for name, text, arg in (("wifi", "add a saved Wi-Fi network to a device", "network"),
+                            ("install", "install a Mac package (.pkg from Packages)", "package"),
+                            ("store", "install an App Store app (supervised iPhone/iPad)", "app")):
+        s = sub.add_parser(name, help=text)
+        s.add_argument("device"), s.add_argument("item", metavar=arg.upper(), help=f"{arg} name or ID (see: omdm library)")
+        s.set_defaults(fn=cmd_send)
+    for name, text in (("approve", "approve a pending device"), ("autoupdate", "turn on automatic updates (Mac)"),
+                       ("sound", "play the Lost Mode sound"), ("locate", "ask a device in Lost Mode for its location")):
+        s = sub.add_parser(name, help=text)
+        s.add_argument("device")
+        s.set_defaults(fn=cmd_simple)
+    s = sub.add_parser("label", help='set the label shown in OMDM ("" removes it)')
+    s.add_argument("device"), s.add_argument("label")
+    s.set_defaults(fn=cmd_label)
+    s = sub.add_parser("lostmode", help="Lost Mode on or off (supervised iPhone/iPad)")
+    s.add_argument("device"), s.add_argument("state", choices=["on", "off"])
+    s.add_argument("--message"), s.add_argument("--phone"), s.add_argument("--footnote")
+    yes(s)
+    s.set_defaults(fn=cmd_lostmode)
+    s = sub.add_parser("uninstall", help="remove apps from a device (only apps installed by OMDM)")
+    s.add_argument("device"), s.add_argument("apps", nargs="+", metavar="BUNDLE_ID")
+    yes(s)
+    s.set_defaults(fn=cmd_uninstall)
+    s = sub.add_parser("update", help="enforce an OS update (no VERSION: show what's possible)")
+    s.add_argument("device"), s.add_argument("version", nargs="?", help='a version from the list, or "latest"')
+    s.add_argument("--by", help="asap (default), tonight, tomorrow or 'YYYY-MM-DD HH:MM' - the device's local time")
+    s.add_argument("--cancel", action="store_true", help="cancel the enforced update")
+    yes(s)
+    s.set_defaults(fn=cmd_update)
     a = p.parse_args(argv)
     try:
         a.fn(a)

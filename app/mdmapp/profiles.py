@@ -278,9 +278,10 @@ def _wireguard(conf):
     return endpoint.rsplit(":", 1)[0].strip("[]")
 
 
-def library_profile(ptype, name, form, platform="all", upload=None):
-    """-> (identifier, plist bytes) for a library profile built from a form."""
-    ident = f"{ID_PREFIX}.lib.{ptype}.{uuid.uuid4().hex[:12]}"
+def library_profile(ptype, name, form, platform="all", upload=None, ident=None):
+    """-> (identifier, plist bytes) for a library profile built from a form. Editing passes the existing identifier,
+    so devices replace the installed profile instead of getting a second one."""
+    ident = ident or f"{ID_PREFIX}.lib.{ptype}.{uuid.uuid4().hex[:12]}"
     p = {"PayloadVersion": 1, "PayloadUUID": _uuid(), "PayloadIdentifier": f"{ident}.payload"}
     if ptype == "passcode":
         p.update(PayloadType="com.apple.mobiledevice.passwordpolicy", PayloadDisplayName="Passcode",

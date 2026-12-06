@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS win_queue (
   created REAL NOT NULL, session TEXT, msgid TEXT, cmdid TEXT, done REAL, kind TEXT, parent TEXT, code TEXT);
 CREATE INDEX IF NOT EXISTS win_queue_udid ON win_queue(udid, done);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS os_updates (         -- enforced OS update per device (sent as a DDM declaration)
+  udid TEXT PRIMARY KEY, version TEXT NOT NULL, build TEXT, deadline TEXT NOT NULL, created REAL NOT NULL, created_by TEXT);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY, ts REAL NOT NULL, admin TEXT NOT NULL, ip TEXT NOT NULL,
   action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL);
@@ -121,11 +123,17 @@ def _migrate(con):
         con.execute("ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read'")
     if "config_enc" not in {r[1] for r in con.execute("PRAGMA table_info(store_apps)")}:
         con.execute("ALTER TABLE store_apps ADD COLUMN config_enc TEXT")      # managed app settings (encrypted)
+    cp = {r[1] for r in con.execute("PRAGMA table_info(config_profiles)")}
+    if "form_enc" not in cp:
+        con.execute("ALTER TABLE config_profiles ADD COLUMN form_enc TEXT")    # what was typed (encrypted) - for editing
+    if "updated" not in cp:
+        con.execute("ALTER TABLE config_profiles ADD COLUMN updated REAL")
     if "payload_enc" not in {r[1] for r in con.execute("PRAGMA table_info(commands)")}:
         con.execute("ALTER TABLE commands ADD COLUMN payload_enc TEXT")       # the sent command (encrypted), custom + app commands
     have = {r[1] for r in con.execute("PRAGMA table_info(devices)")}
     for col, typ in (("public_ip", "TEXT"), ("ip_seen", "REAL"), ("geo", "TEXT"), ("platform", "TEXT DEFAULT 'macos'"),
-                     ("last_notnow", "REAL"), ("last_ack", "REAL"), ("label", "TEXT"), ("location", "TEXT")):
+                     ("last_notnow", "REAL"), ("last_ack", "REAL"), ("label", "TEXT"), ("location", "TEXT"),
+                     ("ddm_status", "TEXT"), ("ddm_at", "REAL"), ("ddm_changed", "REAL")):
         if col not in have:
             con.execute(f"ALTER TABLE devices ADD COLUMN {col} {typ}")
 

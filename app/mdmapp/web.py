@@ -22,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as UploadFileType
 
-from . import commands, config, csr, db, demo, geo, nanomdm, osfeed, passkeys, profiles, roles, secretbox, security, ui, webhook, winfeed
+from . import commands, config, csr, db, ddm, demo, geo, nanomdm, osfeed, passkeys, profiles, roles, secretbox, security, ui, webhook, winfeed
 
 HERE = os.path.dirname(__file__)
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
@@ -73,7 +73,12 @@ templates.env.globals["cmd_payload"] = lambda row: secretbox.open_(row["payload_
 templates.env.globals["omdm_version"] = config.VERSION
 templates.env.globals["asset_v"] = lambda f: int(os.path.getmtime(os.path.join(HERE, "static", f)))   # cache-buster for /static files
 templates.env.globals["demo_mode"] = demo.enabled
-templates.env.filters["dname"] = lambda d: (d["label"] if "label" in d.keys() and d["label"] else None) or d["name"] or d["serial"] or d["udid"]
+def dname(d):
+    """What the admin calls the device: its label if set, else the device name (serial / UDID as fallback)."""
+    return (d["label"] if "label" in d.keys() and d["label"] else None) or d["name"] or d["serial"] or d["udid"]
+
+
+templates.env.filters["dname"] = dname
 templates.env.globals["devstate"] = ui.state
 templates.env.globals["donut"] = ui.donut
 templates.env.globals["mapview"] = ui.mapview
@@ -240,6 +245,26 @@ async def nanomdm_webhook(request: Request):
                 print("enqueue after enrolment failed:", e, flush=True)
         await run_in_threadpool(webhook.handle, event, q)
     return PlainTextResponse("ok")
+
+
+_ENROLL_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+
+
+@app.api_route("/internal/ddm/{endpoint:path}", methods=["GET", "PUT", "POST"])
+async def ddm_hook(request: Request, endpoint: str):
+    """NanoMDM forwards the device's DeclarativeManagement check-ins here (-dm), signed like the webhook."""
+    body = await request.body()
+    if len(body) > ddm.MAX_STATUS + 4096:
+        raise HTTPException(413)
+    sent = request.headers.get("x-hmac-signature", "")
+    want = base64.b64encode(hmac.new(config.get().webhook_hmac_key, body, hashlib.sha256).digest()).decode()
+    if not hmac.compare_digest(sent, want):
+        raise HTTPException(401)
+    udid = request.headers.get("x-enrollment-id", "")
+    if request.headers.get("x-enrollment-type", "") != "Device" or not _ENROLL_ID.match(udid):
+        return Response(status_code=404)              # user channel: not managed here
+    status, out = await run_in_threadpool(ddm.handle, udid, endpoint, body)
+    return Response(out, status_code=status, media_type="application/json")
 
 
 @app.post("/internal/scep-verify")
@@ -728,8 +753,72 @@ def _device_ctx(c, udid):
                 nets=c.execute("SELECT id, name, ssid FROM wifi_networks ORDER BY name").fetchall(),
                 sapps=_sapps_pd(c, udid),
                 libprofs=c.execute("SELECT id, name, platform FROM config_profiles ORDER BY name").fetchall(),
+                libids={r["identifier"]: r["id"] for r in c.execute("SELECT id, identifier FROM config_profiles")},
                 history=c.execute("SELECT * FROM audit WHERE target=? ORDER BY id DESC LIMIT 50", (udid,)).fetchall(),
-                enroll_id=profiles.ENROLL_ID)
+                enroll_id=profiles.ENROLL_ID, **_osupdate_ctx(c, d))
+
+
+def _os_device_id(d):
+    info = db.jload(d["info"], {}) or {}
+    return info.get("SoftwareUpdateDeviceID") if (d["platform"] or "macos") == "macos" else (info.get("ProductName") or d["model"])
+
+
+def _osupdate_why_not(d):
+    """None if an update can be enforced on this device, else the reason."""
+    plat = d["platform"] or "macos"
+    if plat not in ("ios", "macos"):
+        return "not available"
+    major = (osfeed.vt(d["os_version"]) or (0,))[0]
+    if plat == "ios" and major < 17:
+        return "needs iOS 17 or later"
+    if plat == "macos" and major < 14:
+        return "needs macOS 14 or later"
+    if plat == "macos" and _supervised(d) is False:
+        return "Macs must be supervised (every Mac enrolled with macOS 11 or later is)"
+    return None
+
+
+def _osupdate_ctx(c, d):
+    if not d or (d["platform"] or "") == "windows":
+        return {}
+    up = ddm.get_update(c, d["udid"])
+    tz = ddm.device_tz(db.jload(d["info"], {}) or {})
+    return dict(osup=up, osup_state=ddm.summary(d, up), osup_why=_osupdate_why_not(d),
+                os_avail=osfeed.available(d["os_version"], _os_device_id(d), d["platform"] or "macos"),
+                osup_ddm=db.jload(d["ddm_status"], {}) or {},
+                osup_now=datetime.now(tz).strftime("%Y-%m-%dT%H:%M"), osup_tz=str(tz))
+
+
+def _osupdate_items(d, form, action, admin):
+    """Enforce an OS update (DDM declaration) or cancel it; -> items to send (the DeclarativeManagement sync)."""
+    why = _osupdate_why_not(d)
+    if why:
+        raise ActionError(f"Enforced updates: {why}.")
+    plat = d["platform"] or "macos"
+    osname = "iOS" if plat == "ios" else "macOS"
+    with db.tx() as c:
+        if action == "osupdate-cancel":
+            if not ddm.get_update(c, d["udid"]):
+                raise ActionError("No enforced update to cancel.")
+            c.execute("DELETE FROM os_updates WHERE udid=?", (d["udid"],))
+            summary = "Cancel enforced update"
+        else:
+            try:
+                v = ddm.check_version(str(form.get("version", "")))
+                offered = osfeed.available(d["os_version"], _os_device_id(d), plat)
+                if v not in offered:
+                    raise ValueError(f"{osname} {v} is not offered for this device by Apple")
+                at = ddm.deadline(str(form.get("when", "")), str(form.get("at", "")), db.jload(d["info"], {}) or {})
+            except ValueError as e:
+                raise ActionError(str(e))
+            c.execute("""INSERT INTO os_updates (udid, version, build, deadline, created, created_by) VALUES (?,?,?,?,?,?)
+                         ON CONFLICT(udid) DO UPDATE SET version=excluded.version, build=NULL, deadline=excluded.deadline,
+                         created=excluded.created, created_by=excluded.created_by""",
+                      (d["udid"], v, None, at, time.time(), admin))
+            summary = f"Enforce update to {osname} {v} by {at.replace('T', ' ')}"
+        c.execute("UPDATE devices SET ddm_changed=? WHERE udid=?", (time.time(), d["udid"]))
+        data = ddm.tokens_data(c, d["udid"])
+    return [commands.declarative_management(data, summary)]
 
 
 @app.get("/admin/devices/{udid}", response_class=HTMLResponse)
@@ -821,7 +910,7 @@ def build_items(action, form, d):
     if action == "refresh":
         return commands.inventory(plat), None, False
     if action in ("restart", "shutdown") and plat == "ios" and _supervised(d) is False:
-        raise Unsupported("iPhones/iPads can only be restarted or shut down when supervised (Apple Business Manager)")
+        raise Unsupported("iPhones/iPads can only be restarted or shut down when supervised (Apple Configurator or Apple Business Manager)")
     if action in TOGGLES:
         item, on = TOGGLES[action]
         if item in ("DataRoaming", "PersonalHotspot") and (plat != "ios" or not has_cellular(d)):
@@ -843,7 +932,7 @@ def build_items(action, form, d):
         return [cmd], ("PIN" if plat == "macos" else None), True
     if action in ("lostmode", "lostmode-off", "lostmode-sound", "locate"):
         if plat != "ios" or _supervised(d) is False:
-            raise Unsupported("Lost Mode needs a supervised iPhone/iPad (Apple Business Manager)")
+            raise Unsupported("Lost Mode needs a supervised iPhone/iPad (Apple Configurator or Apple Business Manager)")
         if action == "lostmode-off":
             return [commands.disable_lost_mode(), commands.device_information(plat)], None, True
         if action == "lostmode-sound":
@@ -872,6 +961,16 @@ def build_items(action, form, d):
         if not plat_ok(prof["platform"], plat):
             raise Unsupported(f"profile is for {PLATFORM_NAMES[prof['platform']]}")
         return [commands.install_profile(_lib_payload(prof), f"Profile: {prof['name']}")], None, True
+    if action == "libprofile-repush":
+        # remove + install again (e.g. after the profile was edited, or to repair it on the device)
+        try:
+            prof = _lib_profile(int(form.get("lib_profile", "0")))
+        except ValueError:
+            prof = None
+        if not prof or not plat_ok(prof["platform"], plat):
+            raise ActionError("choose a profile from the library")
+        return [commands.remove_profile(prof["identifier"]),
+                commands.install_profile(_lib_payload(prof), f"Profile: {prof['name']} (pushed again)")], None, True
     if action == "autoupdate":
         ident, data = profiles.auto_update_profile()
         return [commands.install_profile(data, "Profile: automatic updates")], None, True
@@ -945,10 +1044,18 @@ def build_items(action, form, d):
             raise HTTPException(403)
         return [commands.remove_profile(ident)], None, True
     if action == "app-remove":
-        bid = str(form.get("bundle_id", ""))
-        if bid not in [a.get("id") for a in (db.jload(d["apps"], []) or [])]:
+        # one app (its own Remove button sends "only") or all ticked ones
+        if form.get("only"):
+            wanted = [str(form.get("only"))]
+        else:
+            wanted = [str(x) for x in (form.getlist("bundle_id") if hasattr(form, "getlist") else [form.get("bundle_id")]) if x]
+        wanted = list(dict.fromkeys(wanted))[:200]
+        if not wanted:
+            raise ActionError("Tick the apps you want to remove.")
+        known = {a.get("id") for a in (db.jload(d["apps"], []) or [])}
+        if any(bid not in known for bid in wanted):
             raise HTTPException(403)
-        return [commands.remove_app(bid)], None, True
+        return [commands.remove_app(bid) for bid in wanted], None, True
     raise HTTPException(404)
 
 
@@ -1033,6 +1140,13 @@ def _device_action(request, sess, ip, form, udid, action, upload):
         items, kind, need = [commands.erase(plat)], ("PIN" if plat == "macos" else None), True
     elif action == "unenroll":
         items, kind, need = [commands.remove_profile(profiles.ENROLL_ID)], None, False
+    elif action in ("osupdate", "osupdate-cancel"):
+        if d["status"] != "approved":
+            raise HTTPException(403)
+        try:
+            items, kind, need = _osupdate_items(d, form, action, admin), None, True
+        except ActionError as e:
+            return _device_error(request, sess, udid, str(e))
     elif action == "forget":
         with db.conn() as c:
             c.execute("DELETE FROM commands WHERE udid=?", (udid,))
@@ -1062,7 +1176,9 @@ def _device_action(request, sess, ip, form, udid, action, upload):
     ok, pushfail, pin = send_items(d, items, kind, need, admin, ip)
     if not ok:
         raise HTTPException(403)
-    return back(here, "pushfail" if pushfail else "queued", "#location" if action == "locate" else "")
+    frag = ("#location" if action == "locate" else "&apps=1#apps" if action == "app-remove"
+            else "#osupdate" if action.startswith("osupdate") else "")
+    return back(here, "pushfail" if pushfail else "queued", frag)
 
 
 def _win_profiles(c, udid):
@@ -1121,7 +1237,7 @@ def _bulk(sess, ip, form):
             devs = [c.execute("SELECT * FROM devices WHERE udid=?", (u,)).fetchone() for u in udids]
         pushfail = False
         for d in [x for x in devs if x]:
-            name = d["name"] or d["serial"] or d["udid"]
+            name = dname(d)
             if (d["platform"] or "") == "windows":
                 if action == "libprofile" and d["status"] == "approved":
                     try:
@@ -1417,6 +1533,82 @@ def profile_new(request: Request, type: str = "passcode"):
                 restrictions=profiles.RESTRICTIONS, source=profiles.RESTRICTIONS_SOURCE, fixed=profiles.TYPE_PLATFORM.get(type))
 
 
+SECRET_FIELDS = {"eappass", "psk", "password"}          # never sent back to the browser when editing
+NO_STORE = {"csrf", "file", "ptype"}
+
+
+def _form_store(form, old=None):
+    """What was typed, for editing later. Empty secret fields keep the stored secret."""
+    out = {}
+    for k in set(form.keys()) - NO_STORE:
+        vals = [str(v)[:20000] for v in form.getlist(k) if isinstance(v, str)]
+        out[k] = vals
+    for k in SECRET_FIELDS:
+        if old and not "".join(out.get(k, [])) and old.get(k):
+            out[k] = old[k]
+    return out
+
+
+class _StoredForm:
+    """Form-like view of stored values (getlist/get/keys), used when rebuilding with kept secrets."""
+    def __init__(self, data):
+        self.data = data
+
+    def getlist(self, k):
+        return list(self.data.get(k, []))
+
+    def get(self, k, default=None):
+        v = self.data.get(k)
+        return v[0] if v else default
+
+    def keys(self):
+        return self.data.keys()
+
+    def items(self):
+        return [(k, v[0] if v else "") for k, v in self.data.items()]
+
+
+def _profile_form_page(request, sess, ptype, **extra):
+    return page(request, "profile_new.html", sess, ptype=ptype, types=profiles.TYPES, winmeta=winpolicy.meta(),
+                restrictions=profiles.RESTRICTIONS, source=profiles.RESTRICTIONS_SOURCE,
+                fixed=profiles.TYPE_PLATFORM.get(ptype), **extra)
+
+
+async def _build_lib_profile(form, ptype, name, platform, existing=None):
+    """-> (identifier, plist bytes, stored form dict). Raises profiles.ProfileError."""
+    if not name:
+        raise profiles.ProfileError("give the profile a name")
+    up = form.get("file")
+    upload = await up.read(profiles.MAX_CUSTOM_PROFILE + 1) if isinstance(up, UploadFileType) else b""
+    old_form = json.loads(secretbox.open_(existing["form_enc"])) if existing and existing["form_enc"] else None
+    stored = _form_store(form, old_form)
+    keep_ident = existing["identifier"] if existing else None
+    if ptype == "winpolicy":
+        if existing and form.get("settings") in (None, "", "[]"):
+            return keep_ident, _lib_payload(existing), stored          # name/description only
+        try:
+            data = winpolicy.build(form)
+        except winpolicy.PolicyError as e:
+            raise profiles.ProfileError(str(e))
+        return keep_ident or "win:" + hashlib.sha256(data).hexdigest()[:16], data, stored
+    if ptype == "custom":
+        if not upload:
+            if existing:
+                return keep_ident, _lib_payload(existing), stored       # keep the file
+            raise profiles.ProfileError("choose a .mobileconfig file")
+        ident, _ = profiles.check_custom_profile(upload)
+        if existing and ident != keep_ident and _deployed_udids(existing["id"]):
+            raise profiles.ProfileError(f"the new file has another identifier ({ident}) - devices would keep the old "
+                                        "profile. Use \"Remove from devices\" first, or a file with the same identifier.")
+        return ident, upload, stored
+    if ptype == "certificate" and existing and not upload:
+        return keep_ident, _lib_payload(existing), stored
+    # kept secrets: build from the stored values merged with what was typed
+    src = _StoredForm(stored) if old_form else form
+    ident, data = profiles.library_profile(ptype, name, src, platform, upload, ident=keep_ident)
+    return ident, data, stored
+
+
 @app.post("/admin/profiles/new")
 async def profile_create(request: Request):
     ip, sess, form = await admin_post(request)
@@ -1429,32 +1621,75 @@ async def profile_create(request: Request):
     if platform not in PLATFORM_NAMES:
         platform = "all"
     try:
-        if not name:
-            raise profiles.ProfileError("give the profile a name")
-        up = form.get("file")
-        upload = await up.read(profiles.MAX_CUSTOM_PROFILE + 1) if isinstance(up, UploadFileType) else b""
-        if ptype == "winpolicy":
-            try:
-                data = winpolicy.build(form)
-            except winpolicy.PolicyError as e:
-                raise profiles.ProfileError(str(e))
-            ident = "win:" + hashlib.sha256(data).hexdigest()[:16]
-        elif ptype == "custom":
-            if not upload:
-                raise profiles.ProfileError("choose a .mobileconfig file")
-            data = upload
-            ident, _ = profiles.check_custom_profile(data)
-        else:
-            ident, data = profiles.library_profile(ptype, name, form, platform, upload)
+        ident, data, stored = await _build_lib_profile(form, ptype, name, platform)
     except profiles.ProfileError as e:
-        return page(request, "profile_new.html", sess, ptype=ptype, types=profiles.TYPES, error=str(e), winmeta=winpolicy.meta(),
-                    restrictions=profiles.RESTRICTIONS, source=profiles.RESTRICTIONS_SOURCE, fixed=profiles.TYPE_PLATFORM.get(ptype))
+        return _profile_form_page(request, sess, ptype, error=str(e))
     with db.conn() as c:
-        c.execute("""INSERT INTO config_profiles (name, description, platform, ptype, identifier, payload_enc, created)
-                     VALUES (?,?,?,?,?,?,?)""", (name, desc, platform, ptype, ident,
-                                                 secretbox.seal(base64.b64encode(data).decode()), time.time()))
+        c.execute("""INSERT INTO config_profiles (name, description, platform, ptype, identifier, payload_enc, created, form_enc)
+                     VALUES (?,?,?,?,?,?,?,?)""", (name, desc, platform, ptype, ident,
+                                                   secretbox.seal(base64.b64encode(data).decode()), time.time(),
+                                                   secretbox.seal(json.dumps(stored))))
     db.audit(sess["username"], ip, "profile-create", name, f"{ptype} {platform} {ident}")
     return back("/admin/profiles", "saved")
+
+
+def _deployed_udids(pid):
+    """Devices that have this library profile now (latest action per device = install)."""
+    with db.conn() as c:
+        rows = c.execute("SELECT udid, action FROM profile_deployments WHERE profile_id=? ORDER BY created", (pid,)).fetchall()
+    latest = {}
+    for r in rows:
+        latest[r["udid"]] = r["action"]
+    return [u for u, a in latest.items() if a == "install"]
+
+
+@app.get("/admin/profiles/{pid}/edit", response_class=HTMLResponse)
+def profile_edit_form(request: Request, pid: int):
+    ip, sess = admin_ctx(request)
+    row = _lib_profile(pid)
+    if not row:
+        raise HTTPException(404)
+    stored = json.loads(secretbox.open_(row["form_enc"])) if row["form_enc"] else None
+    prefill = {k: v for k, v in (stored or {}).items() if k not in SECRET_FIELDS}
+    secrets_set = sorted(k for k in SECRET_FIELDS if stored and "".join(stored.get(k, [])))
+    return _profile_form_page(request, sess, row["ptype"], edit=row, prefill=prefill, secrets_set=secrets_set,
+                              has_form=stored is not None, on_devices=len(_deployed_udids(pid)))
+
+
+@app.post("/admin/profiles/{pid}/edit")
+async def profile_edit(request: Request, pid: int):
+    ip, sess, form = await admin_post(request)
+    row = _lib_profile(pid)
+    if not row:
+        raise HTTPException(404)
+    name = str(form.get("name", "")).strip()[:80]
+    desc = str(form.get("description", "")).strip()[:200]
+    platform = profiles.TYPE_PLATFORM.get(row["ptype"]) or str(form.get("platform", row["platform"]))
+    if platform not in PLATFORM_NAMES:
+        platform = row["platform"]
+    try:
+        ident, data, stored = await _build_lib_profile(form, row["ptype"], name, platform, existing=row)
+    except profiles.ProfileError as e:
+        stored0 = json.loads(secretbox.open_(row["form_enc"])) if row["form_enc"] else None
+        return _profile_form_page(request, sess, row["ptype"], error=str(e), edit=row,
+                                  prefill={k: v for k, v in _form_store(form).items() if k not in SECRET_FIELDS},
+                                  secrets_set=sorted(k for k in SECRET_FIELDS if stored0 and "".join(stored0.get(k, []))),
+                                  has_form=True, on_devices=len(_deployed_udids(pid)))
+    with db.conn() as c:
+        c.execute("""UPDATE config_profiles SET name=?, description=?, platform=?, identifier=?, payload_enc=?, form_enc=?,
+                     updated=? WHERE id=?""", (name, desc, platform, ident, secretbox.seal(base64.b64encode(data).decode()),
+                                               secretbox.seal(json.dumps(stored)), time.time(), pid))
+    db.audit(sess["username"], ip, "profile-edit", name, f"{row['ptype']} {platform} {ident}")
+    n = len(_deployed_udids(pid))
+    put_flash(sess, "profiles", {"title": f"Saved \"{name}\"", "done": [], "skipped": [],
+                                 "repush": {"pid": pid, "count": n} if n else None})
+    return RedirectResponse("/admin/profiles", status_code=303)
+
+
+@app.post("/admin/profiles/repush")
+async def profile_repush(request: Request):
+    ip, sess, form = await admin_post(request)
+    return await run_in_threadpool(_profiles_apply, sess, ip, form, "repush")
 
 
 @app.post("/admin/profiles/choose", response_class=HTMLResponse)
@@ -1464,7 +1699,7 @@ async def profile_choose_devices(request: Request):
     ids = _form_ids(form)
     with db.conn() as c:
         profs = [c.execute("SELECT id, name, platform FROM config_profiles WHERE id=?", (i,)).fetchone() for i in ids]
-        devices = c.execute("SELECT * FROM devices WHERE status!='removed' ORDER BY name").fetchall()
+        devices = sorted(c.execute("SELECT * FROM devices WHERE status!='removed'").fetchall(), key=lambda d: dname(d).lower())
     profs = [p for p in profs if p]
     if not profs:
         return back("/admin/profiles", "pickprofile")
@@ -1484,24 +1719,33 @@ async def profile_undeploy(request: Request):
 
 
 def _profiles_apply(sess, ip, form, action):
-    ids = _form_ids(form)
+    udids = [u for u in form.getlist("udid") if isinstance(u, str)][:500]
+    result = profiles_run(sess["username"], ip, _form_ids(form), udids, form.get("all") == "1", action)
+    put_flash(sess, "profiles", result)
+    return RedirectResponse("/admin/profiles", status_code=303)
+
+
+def profiles_run(admin, ip, ids, udids, use_all, action):
+    """install: on the given devices (or all) / remove: from every device that got it / repush: remove + install
+    where it is installed. -> {"title", "done": [...], "skipped": [...]} (also used by the API)."""
     with db.conn() as c:
         profs = [r for r in (c.execute("SELECT * FROM config_profiles WHERE id=?", (i,)).fetchone() for i in ids) if r]
-        if action == "install":
-            udids = [u for u in form.getlist("udid") if isinstance(u, str)][:500]
-            if form.get("all") == "1":
-                udids = [r["udid"] for r in c.execute("SELECT udid FROM devices WHERE status!='removed'")]
+        if action == "install" and use_all:
+            udids = [r["udid"] for r in c.execute("SELECT udid FROM devices WHERE status!='removed'")]
         devs = {r["udid"]: r for r in c.execute("SELECT * FROM devices")}
-    result = {"title": ("Deployed" if action == "install" else "Removed from devices"), "done": [], "skipped": []}
+    title = {"install": "Deployed", "remove": "Removed from devices", "repush": "Pushed again (removed and re-installed)"}
+    result = {"title": title[action], "done": [], "skipped": []}
     for p in profs:
         if action == "remove":       # every device that got this profile from the library
             with db.conn() as c:
                 udids = [r["udid"] for r in c.execute("SELECT DISTINCT udid FROM profile_deployments WHERE profile_id=?", (p["id"],))]
+        elif action == "repush":     # every device that has it now
+            udids = _deployed_udids(p["id"])
         for udid in udids:
             d = devs.get(udid)
             if not d:
                 continue
-            name = d["name"] or d["serial"] or udid
+            name = dname(d)
             plat = d["platform"] or "macos"
             if not plat_ok(p["platform"], plat):
                 result["skipped"].append(f"{p['name']} → {name}: profile is for {PLATFORM_NAMES[p['platform']]}")
@@ -1510,35 +1754,40 @@ def _profiles_apply(sess, ip, form, action):
                 if d["status"] != "approved":
                     result["skipped"].append(f"{p['name']} → {name}: not approved")
                     continue
-                cid = windows.queue_policy(udid, p["name"], winpolicy.items_of(_lib_payload(p)), sess["username"],
+                if action == "repush":
+                    windows.queue_policy(udid, p["name"], winpolicy.items_of(_lib_payload(p)), admin, remove=True)
+                cid = windows.queue_policy(udid, p["name"], winpolicy.items_of(_lib_payload(p)), admin,
                                            remove=(action == "remove"))
                 with db.conn() as c:
                     c.execute("INSERT INTO profile_deployments (profile_id, udid, command_uuid, action, created) VALUES (?,?,?,?,?)",
-                              (p["id"], udid, cid, action, time.time()))
-                db.audit(sess["username"], ip, f"profile-{action}", udid, p["name"])
+                              (p["id"], udid, cid, "remove" if action == "remove" else "install", time.time()))
+                db.audit(admin, ip, f"profile-{action}", udid, p["name"])
                 result["done"].append(f"{p['name']} → {name}")
                 continue
             if action == "install":
-                item = commands.install_profile(_lib_payload(p), f"Profile: {p['name']}")
+                items = [commands.install_profile(_lib_payload(p), f"Profile: {p['name']}")]
+            elif action == "repush":
+                items = [commands.remove_profile(p["identifier"]),
+                         commands.install_profile(_lib_payload(p), f"Profile: {p['name']} (pushed again)")]
             else:
-                item = commands.remove_profile(p["identifier"])
-            if d["status"] != "approved" and action == "install":
+                items = [commands.remove_profile(p["identifier"])]
+            if d["status"] != "approved" and action in ("install", "repush"):
                 result["skipped"].append(f"{p['name']} → {name}: not approved")
                 continue
             try:
-                cid, _ = enqueue(udid, *item[:3], sess["username"])
+                for item in items:         # in order: NanoMDM hands them to the device one after the other
+                    cid, _ = enqueue(udid, *item[:3], admin)
             except nanomdm.NanoError as e:
                 result["skipped"].append(f"{p['name']} → {name}: {str(e)[:80]}")
                 continue
             with db.conn() as c:
                 c.execute("INSERT INTO profile_deployments (profile_id, udid, command_uuid, action, created) VALUES (?,?,?,?,?)",
-                          (p["id"], udid, cid, action, time.time()))
-            db.audit(sess["username"], ip, f"profile-{action}", udid, p["name"])
+                          (p["id"], udid, cid, "remove" if action == "remove" else "install", time.time()))
+            db.audit(admin, ip, f"profile-{action}", udid, p["name"])
             result["done"].append(f"{p['name']} → {name}")
     if not profs:
         result["skipped"].append("no profile selected")
-    put_flash(sess, "profiles", result)
-    return RedirectResponse("/admin/profiles", status_code=303)
+    return result
 
 
 @app.post("/admin/profiles/delete")
