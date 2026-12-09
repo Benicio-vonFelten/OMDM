@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1-beta.1 – 2026-12-09
+
+Website only – the MDM app is unchanged from 1.4.0.
+
+### Website
+- Added a Google Search Console verification tag to the project site so it can be verified and indexed in Search Console
+- Maintainer note: always publish the site with `omdm-web.sh` (it fills the `{{DEMO_URL}}` placeholder); don't copy `site/index.html` by hand
+
 ## 1.4.0 – 2026-12-06
 
 ### Enforced OS updates
