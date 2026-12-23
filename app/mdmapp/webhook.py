@@ -9,7 +9,7 @@ import re
 import threading
 import time
 
-from . import commands, db
+from . import commands, db, managedapps
 
 _UDID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 MAX_APPS = 3000
@@ -116,6 +116,7 @@ def handle(event, enqueue):
                     c.execute("""UPDATE devices SET serial=COALESCE(?,serial), model=COALESCE(?,model),
                                  name=COALESCE(?,name), os_version=COALESCE(?,os_version), status=?, last_seen=?,
                                  platform=? WHERE udid=?""", (*fields, status, now, plat, udid))
+                c.execute("DELETE FROM managed_apps WHERE udid=?", (udid,))     # a new enrollment manages no apps yet
             elif topic == "mdm.TokenUpdate" and row is not None:
                 c.execute("UPDATE devices SET last_seen=?, enrolled_at=COALESCE(enrolled_at, ?) WHERE udid=?",
                           (now, now, udid))
@@ -147,7 +148,7 @@ def handle(event, enqueue):
                 c.execute("UPDATE devices SET last_ack=? WHERE udid=?", (now, udid))
             if not cid or status == "Idle":
                 return
-            cmd = c.execute("SELECT request_type FROM commands WHERE uuid=? AND udid=?", (cid, udid)).fetchone()
+            cmd = c.execute("SELECT request_type, payload_enc FROM commands WHERE uuid=? AND udid=?", (cid, udid)).fetchone()
             if not cmd:
                 return                                  # not ours / not for this device: ignore
             err = None
@@ -169,7 +170,11 @@ def handle(event, enqueue):
                        err, now, cid))
             if status == "Acknowledged":
                 _store_result(c, udid, cmd["request_type"], p, now)
+                # a custom command (payload kept) may have asked for some apps only
+                managedapps.store(c, udid, cmd["request_type"], p, now, complete=not cmd["payload_enc"])
                 refresh = cmd["request_type"] in REFRESH_AFTER
+        if status == "Acknowledged":
+            managedapps.answered(udid, cmd["request_type"], enqueue)
         if refresh:
             schedule_refresh(udid, enqueue)
 

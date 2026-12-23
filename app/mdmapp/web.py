@@ -1155,6 +1155,7 @@ def _device_action(request, sess, ip, form, udid, action, upload):
             c.execute("DELETE FROM win_devices WHERE udid=?", (udid,))
             c.execute("DELETE FROM win_queue WHERE udid=?", (udid,))
             c.execute("DELETE FROM store_overrides WHERE udid=?", (udid,))
+            c.execute("DELETE FROM managed_apps WHERE udid=?", (udid,))
         db.audit(admin, ip, "forget", udid)
         return RedirectResponse("/admin?m=forgotten", status_code=303)
     elif action == "profile-upload":
@@ -1856,7 +1857,7 @@ def _itunes_lookup(app_id):
 # ---------------- admin: audit log ----------------
 
 
-from . import appstore, custom_cmd  # noqa: E402,F401
+from . import appstore, custom_cmd, perapp  # noqa: E402,F401
 from . import more  # noqa: E402,F401  (registers more routes on app)
 from . import admins, autodeploy, windows, winpolicy  # noqa: E402,F401
 from . import apns, setup  # noqa: E402

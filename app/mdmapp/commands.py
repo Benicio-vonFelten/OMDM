@@ -158,6 +158,31 @@ def app_settings(app, config):
     return "Settings", cmd, f"Settings for {app['name']}"
 
 
+def manage_app(bundle_id, name, vpn_uuid):
+    """Takes over an app that is on the device already and gives it a Per-App VPN. By bundle ID: with an iTunesStoreID
+    an unsupervised iPhone/iPad refuses (9610 "NotSupported"). The user has to accept; ManagementFlags 0 keeps the app
+    when the MDM is removed, because it was the user's own."""
+    return "InstallApplication", {"RequestType": "InstallApplication", "Identifier": bundle_id,
+                                  "ChangeManagementState": "Managed", "ManagementFlags": 0,
+                                  "Attributes": {"VPNUUID": vpn_uuid}}, f"Connect {name} to a Per-App VPN"
+
+
+def app_vpn(bundle_id, name, vpn_uuid):
+    """Other Per-App VPN for an app that is managed already; "" = none, back to the normal network."""
+    cmd = {"RequestType": "Settings", "Settings": [
+        {"Item": "ApplicationAttributes", "Identifier": bundle_id, "Attributes": {"VPNUUID": vpn_uuid}}]}
+    return "Settings", cmd, f"Connect {name} to a Per-App VPN" if vpn_uuid else f"Disconnect {name} from its Per-App VPN"
+
+
+def managed_apps():
+    return "ManagedApplicationList", {"RequestType": "ManagedApplicationList"}, "Read managed apps"
+
+
+def managed_app_attributes(bundle_ids):
+    return "ManagedApplicationAttributes", {"RequestType": "ManagedApplicationAttributes",
+                                            "Identifiers": list(bundle_ids)}, "Read the VPN of managed apps"
+
+
 def custom(plist_bytes):
     """Admin-typed command. Accepts the full plist ({CommandUUID, Command}) or just the Command dict.
     The CommandUUID is always replaced by a fresh one. -> (request_type, command_dict, summary)"""

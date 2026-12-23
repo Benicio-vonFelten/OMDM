@@ -1928,3 +1928,194 @@ def test_api_new_actions(client):
     assert r.json() == {"label": "Lager 3"}
     assert client.post(f"/api/v1/devices/{IPHONE}/label", headers=H(act), json={"label": "<b>"}).status_code == 400
     client.post(f"/api/v1/devices/{IPHONE}/label", headers=H(act), json={"label": ""})
+
+
+VPNUUID = "11111111-2222-4333-8444-555555555555"
+
+
+def per_app_profile(uuid=VPNUUID, ident="t.perapp", ondemand=1, title="Office VPN"):
+    return plistlib.dumps({"PayloadType": "Configuration", "PayloadIdentifier": ident, "PayloadUUID": "P1", "PayloadVersion": 1,
+                           "PayloadDisplayName": title, "PayloadContent": [
+                               {"PayloadType": "com.apple.vpn.managed.applayer", "PayloadIdentifier": ident + ".1", "PayloadUUID": "P2",
+                                "PayloadVersion": 1, "UserDefinedName": title, "VPNType": "VPN", "VPNSubType": "com.example.tunnel",
+                                "VPNUUID": uuid, "OnDemandMatchAppEnabled": True, "VPN": {"OnDemandEnabled": ondemand}}]})
+
+
+def add_per_app_profile(client, csrf, name, data):
+    r = client.post("/admin/profiles/new", headers=LAN, data={"csrf": csrf, "ptype": "custom", "name": name, "platform": "ios"},
+                    files={"file": ("v.mobileconfig", data)}, follow_redirects=False)
+    assert r.status_code == 303
+    with db.conn() as c:
+        return c.execute("SELECT id FROM config_profiles WHERE name=?", (name,)).fetchone()[0]
+
+
+def last_cmd(rt):
+    return [c for u, c in SENT if u == IPHONE and c["Command"]["RequestType"] == rt][-1]
+
+
+def wait_for(rt, seconds=3):
+    end = time.time() + seconds
+    while time.time() < end:
+        if rt in sent_types(IPHONE):
+            return last_cmd(rt)
+        time.sleep(0.02)
+    raise AssertionError(f"{rt} was not sent: {sent_types(IPHONE)}")
+
+
+@pytest.fixture
+def per_app(client, monkeypatch):
+    """An unsupervised iPhone with some apps and a Per-App VPN in the library."""
+    from mdmapp import managedapps, webhook
+    monkeypatch.setattr(managedapps, "CHECK_DELAYS", (0.05, 0.05))
+    monkeypatch.setattr(webhook, "schedule_refresh", lambda *a, **k: None)
+    csrf = ready_iphone(client)
+    set_info(IPHONE, IsSupervised=False)
+    with db.conn() as c:
+        c.execute("DELETE FROM managed_apps")
+        c.execute("DELETE FROM commands WHERE udid=? AND request_type LIKE 'ManagedApplication%'", (IPHONE,))   # left unanswered
+        c.execute("DELETE FROM profile_deployments WHERE profile_id IN (SELECT id FROM config_profiles WHERE name LIKE 'pa-%')")
+        c.execute("DELETE FROM config_profiles WHERE name LIKE 'pa-%'")
+        c.execute("UPDATE devices SET apps=?, profiles='[]' WHERE udid=?", (json.dumps(
+            [{"id": i, "name": n, "version": "1"} for i, n in (("com.example.chat", "Chat"), ("com.example.mail", "Mail+"),
+             ("com.example.tunnel", "Tunnel"), ("com.apple.mobilesafari", "Safari"), ("com.apple.Pages", "Pages"))]), IPHONE))
+    pid = add_per_app_profile(client, csrf, "pa-office", per_app_profile())
+    SENT.clear()
+    yield csrf, pid
+    managedapps._stop(IPHONE)
+
+
+def connect(client, csrf, pid, *apps):
+    r = client.post("/admin/perapp/connect", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "vpn": str(pid), "app": list(apps)})
+    assert r.status_code == 200
+    return r.text
+
+
+def status(client):
+    r = client.get("/admin/perapp/status", params={"udid": IPHONE}, headers=LAN)
+    assert r.status_code == 200
+    return r.text
+
+
+def managed_list(client, **apps):
+    ack(client, IPHONE, wait_for("ManagedApplicationList")["CommandUUID"], {"ManagedApplicationList": {
+        "com.example." + k: {"Status": v, "ManagementFlags": 0} for k, v in apps.items()}})
+    SENT[:] = [x for x in SENT if x[1]["Command"]["RequestType"] != "ManagedApplicationList"]
+
+
+def attributes(client, **apps):
+    ack(client, IPHONE, wait_for("ManagedApplicationAttributes")["CommandUUID"], {"ApplicationAttributes": [
+        {"Identifier": "com.example." + k, "Attributes": {"VPNUUID": v} if v else {}} for k, v in apps.items()]})
+    SENT[:] = [x for x in SENT if x[1]["Command"]["RequestType"] != "ManagedApplicationAttributes"]
+
+
+def test_per_app_vpn_connect_consent_and_disconnect(client, per_app):
+    csrf, pid = per_app
+    html = client.get("/admin/perapp", params={"udid": IPHONE}, headers=LAN).text
+    assert "Office VPN" in html and 'value="com.example.chat"' in html and 'value="com.apple.Pages"' in html
+    assert 'value="com.example.tunnel"' not in html and 'value="com.apple.mobilesafari"' not in html
+    # one button: the profile first, then the takeover - by bundle ID, the App Store ID fails without supervision
+    connect(client, csrf, pid, "com.example.chat")
+    assert sent_types(IPHONE) == ["InstallProfile", "InstallApplication"]
+    assert last_cmd("InstallApplication")["Command"] == {
+        "RequestType": "InstallApplication", "Identifier": "com.example.chat", "ChangeManagementState": "Managed",
+        "ManagementFlags": 0, "Attributes": {"VPNUUID": VPNUUID}}
+    assert "is on its way" in status(client) and ">Sent<" in status(client)
+    # the device asks its user; the answer is found by asking again
+    ack(client, IPHONE, last_cmd("InstallProfile")["CommandUUID"])
+    ack(client, IPHONE, last_cmd("InstallApplication")["CommandUUID"], {"Identifier": "com.example.chat", "State": "PromptingForManagement"})
+    assert "Waiting for the user" in status(client) and 'data-pending="1"' in status(client)
+    SENT.clear()
+    managed_list(client, chat="PromptingForManagement")
+    managed_list(client, chat="Managed")
+    assert "Checking" in status(client)
+    attributes(client, chat=VPNUUID)
+    s = status(client)
+    assert ">Connected<" in s and "Office VPN" in s and 'data-pending="0"' in s
+    # again: nothing to do, neither for the profile nor for the app
+    SENT.clear()
+    assert "uses this VPN already" in connect(client, csrf, pid, "com.example.chat") and SENT == []
+    # managed already: another VPN only changes the attribute, nobody is asked
+    other = add_per_app_profile(client, csrf, "pa-home", per_app_profile("99999999-2222-4333-8444-555555555555", "t.home", title="Home VPN"))
+    connect(client, csrf, other, "com.example.chat")
+    assert sent_types(IPHONE) == ["InstallProfile", "Settings"]
+    ack(client, IPHONE, last_cmd("Settings")["CommandUUID"])
+    assert "Checking" in status(client)                      # not "VPN not changed" while the new value is being read
+    attributes(client, chat="99999999-2222-4333-8444-555555555555")
+    assert "Home VPN" in status(client) and ">Connected<" in status(client)
+    # disconnect: stays managed, normal network
+    SENT.clear()
+    client.post("/admin/perapp/disconnect", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "app": "com.example.chat"})
+    assert last_cmd("Settings")["Command"]["Settings"] == [
+        {"Item": "ApplicationAttributes", "Identifier": "com.example.chat", "Attributes": {"VPNUUID": ""}}]
+    ack(client, IPHONE, last_cmd("Settings")["CommandUUID"])
+    attributes(client, chat="")
+    assert "No VPN" in status(client) and 'data-pending="0"' in status(client)
+
+
+def test_per_app_vpn_declined_failed_and_limits(client, per_app):
+    from mdmapp import managedapps
+    csrf, pid = per_app
+    connect(client, csrf, pid, "com.example.chat", "com.example.mail")
+    chat, mail = [c for u, c in SENT if c["Command"]["RequestType"] == "InstallApplication"]
+    ack(client, IPHONE, last_cmd("InstallProfile")["CommandUUID"])
+    ack(client, IPHONE, chat["CommandUUID"], {"Identifier": "com.example.chat", "State": "PromptingForManagement"})
+    # an error from the device is shown with its reason
+    hook(client, {"topic": "mdm.Connect", "acknowledge_event": {"udid": IPHONE, "command_uuid": mail["CommandUUID"], "status": "Error",
+          "raw_payload": base64.b64encode(plistlib.dumps({"Status": "Error", "CommandUUID": mail["CommandUUID"], "ErrorChain": [
+              {"ErrorDomain": "MCMDMErrorDomain", "ErrorCode": 12026, "USEnglishDescription": "The app is not installed."}]})).decode()}})
+    # a refusal is reported once only and must survive the next answer
+    SENT.clear()
+    managed_list(client, chat="ManagementRejected")
+    client.post("/admin/perapp/check", headers=LAN, data={"csrf": csrf, "udid": IPHONE})
+    managed_list(client)
+    s = status(client)
+    assert "Declined on the device" in s and "The app is not installed." in s and 'data-pending="0"' in s
+    # nobody answers: the device is not asked for ever, and a late answer does not start over
+    connect(client, csrf, pid, "com.example.chat")
+    ack(client, IPHONE, last_cmd("InstallApplication")["CommandUUID"], {"Identifier": "com.example.chat", "State": "PromptingForManagement"})
+    SENT.clear()
+    for _ in managedapps.CHECK_DELAYS:
+        managed_list(client, chat="PromptingForManagement")
+    time.sleep(0.2)
+    assert "ManagedApplicationList" not in sent_types(IPHONE)
+    # an app the device stops listing is not managed any more; a custom command may list some apps only
+    client.post("/admin/perapp/check", headers=LAN, data={"csrf": csrf, "udid": IPHONE})
+    managed_list(client, chat="Managed")
+    attributes(client, chat=VPNUUID)
+    client.post(f"/admin/custom/{IPHONE}", headers=LAN, data={"csrf": csrf, "code": fresh_code(), "plist": plistlib.dumps(
+        {"RequestType": "ManagedApplicationList", "Identifiers": ["com.example.mail"]}).decode()})
+    managed_list(client)
+    assert ">Connected<" in status(client)
+    client.post("/admin/perapp/check", headers=LAN, data={"csrf": csrf, "udid": IPHONE})
+    managed_list(client)
+    assert "Not managed" in status(client) and ">Connected<" not in status(client)
+    # a new enrollment starts empty
+    enroll_iphone(client)
+    with db.conn() as c:
+        assert c.execute("SELECT COUNT(*) FROM managed_apps WHERE udid=?", (IPHONE,)).fetchone()[0] == 0
+
+
+def test_per_app_vpn_refuses_and_warns(client, per_app):
+    csrf, pid = per_app
+    # "Check again" keeps the page refreshing until the answer is in, although no app is waiting
+    assert 'data-pending="0"' in status(client)
+    client.post("/admin/perapp/check", headers=LAN, data={"csrf": csrf, "udid": IPHONE})
+    assert 'data-pending="1"' in status(client)
+    managed_list(client)
+    assert 'data-pending="0"' in status(client)
+    SENT.clear()
+    assert "Tick at least one app" in connect(client, csrf, pid)
+    assert "Choose a VPN" in connect(client, csrf, 0, "com.example.chat")
+    assert "Tick at least one app" in connect(client, csrf, pid, "com.example.not-installed", "com.apple.mobilesafari")
+    assert SENT == []
+    manual = add_per_app_profile(client, csrf, "pa-manual", per_app_profile("77777777-2222-4333-8444-555555555555", "t.manual", ondemand=0))
+    page = client.get("/admin/perapp", params={"udid": IPHONE, "vpn": manual}, headers=LAN).text
+    assert page.count("does not start by itself") == 1
+    # without the VPN's own app the connected apps would only lose their network
+    with db.conn() as c:
+        c.execute("UPDATE devices SET apps=? WHERE udid=?", (json.dumps([{"id": "com.example.chat", "name": "Chat"}]), IPHONE))
+    assert "Install it there first" in connect(client, csrf, pid, "com.example.chat") and SENT == []
+    # an unknown or unapproved device has no page, a viewer changes nothing
+    assert client.get("/admin/perapp", params={"udid": "nope"}, headers=LAN).status_code == 404
+    from mdmapp import roles
+    assert [roles.needed("/admin/perapp/" + a, {}) for a in ("connect", "disconnect", "check")] == ["admin"] * 3

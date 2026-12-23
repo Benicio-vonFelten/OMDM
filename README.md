@@ -27,6 +27,7 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 - Deploy to selected devices, see per device what is installed, edit, re-push, remove again
 - Optional auto-deploy to newly approved devices (off by default)
 - Mac software: upload signed `.pkg` installers and deploy them
+- **Per-App VPN** for iPhones/iPads: pick a VPN profile and the installed apps that use it, see who still has to accept - no supervision needed
 
 **Overview & control**
 - Dashboard with charts, compliance rules, app inventory across all devices, CSV export
@@ -91,7 +92,7 @@ Command-line tool for scripts and power users: **[cli/README.md](cli/README.md)*
 
 - iPhones/iPads enrolled with the link are not *supervised*. Restarting, Lost Mode and location, App Store apps and switching Bluetooth need supervision. Without Apple Business Manager you can supervise an iPhone/iPad with the free **Apple Configurator** (Mac, USB cable; erases the device): *Prepare → Manual configuration → Supervise devices*, then enroll it with the OMDM link. Macs enrolled with macOS 11 or later are supervised automatically. The device page shows supervised-only features only for supervised devices (and marks them "supervised only" while a device hasn't reported it yet).
 - Without Apple Business Manager (Automated Device Enrollment) the user can always remove the MDM profile in Settings, and erasing the device ends management - Apple only allows a non-removable MDM profile and re-enrollment after a reset with ABM.
-- App Store apps: only on supervised iPhones/iPads - Apple refuses App Store installs on unsupervised ones ("NotSupported"). Paid apps and Mac App Store apps need Apple Business (Apps and Books), which OMDM doesn't connect to.
+- App Store apps: only on supervised iPhones/iPads - Apple refuses App Store installs on unsupervised ones ("NotSupported"). Paid apps and Mac App Store apps need Apple Business (Apps and Books), which OMDM doesn't connect to. Managing an app that is already on the device works without supervision, but the user has to accept it once per app (this is what the Per-App VPN page does).
 - Windows needs Pro, Enterprise or Education (Home can't be managed by any MDM). Windows has no native remote lock yet; OMDM blocks sign-in and restarts instead.
 - Windows PCs check in on a schedule (default every 5 minutes) instead of push.
 
