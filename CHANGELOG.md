@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.2 – 2026-12-25
+
+### Fix: Mac packages that aren't apps now install over MDM
+- Mac package installs were sent with `InstallAsManaged: true`, which macOS only honours for packages that install a
+  real `.app`. A utility or config package (install scripts, a printer PPD, a settings change) was *Acknowledged* by
+  the Mac but then silently never installed - `appstored` accepted the command and dropped it. Package installs now
+  use a plain `InstallEnterpriseApplication`, so any `.pkg` actually runs its payload and scripts. (Packages installed
+  this way are no longer tracked as a managed app; a managed-app toggle can return later if wanted.)
+
 ## 1.5.1 – 2026-12-25
 
 ### Printer queue on Macs (com.apple.mcxprinting)

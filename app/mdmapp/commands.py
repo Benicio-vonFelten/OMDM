@@ -135,7 +135,10 @@ def install_package(pkg, url):
         "metadata": {"bundle-identifier": pkg["bundle_id"], "bundle-version": pkg["version"],
                      "kind": "software", "title": pkg["name"]},
     }]}
-    cmd = {"RequestType": "InstallEnterpriseApplication", "Manifest": manifest, "InstallAsManaged": True}
+    # InstallAsManaged only works for packages that install a real .app bundle; a utility/config pkg
+    # (scripts, a printer PPD, a settings change) is Acknowledged but then silently never installed by
+    # appstored. A plain InstallEnterpriseApplication runs the installer (payload + scripts) for ANY pkg.
+    cmd = {"RequestType": "InstallEnterpriseApplication", "Manifest": manifest}
     return "InstallEnterpriseApplication", cmd, f"Install {pkg['name']} {pkg['version']}"
 
 
