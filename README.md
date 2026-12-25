@@ -27,7 +27,7 @@ OMDM runs on one Linux server with Docker. Devices enroll over the internet; the
 - Deploy to selected devices, see per device what is installed, edit, re-push, remove again
 - Optional auto-deploy to newly approved devices (off by default)
 - Mac software: upload signed `.pkg` installers and deploy them
-- **Per-App VPN** for iPhones/iPads: pick a VPN profile and the installed apps that use it, see who still has to accept - no supervision needed
+- **Per-App VPN** for iPhones/iPads: pick a VPN profile and the installed apps that use it, list Wi-Fi networks where the VPN stays off, see who still has to accept - no supervision needed
 
 **Overview & control**
 - Dashboard with charts, compliance rules, app inventory across all devices, CSV export
