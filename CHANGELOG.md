@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.1 – 2026-12-25
+
+### Printer queue on Macs (com.apple.mcxprinting)
+- New **Printer, installed on Macs** profile type. The AirPrint type (1.5.0) makes a printer *available to add* on a
+  Mac; this one installs the actual **queue**, so it shows up in Printers & Scanners with no "Add" step – the way
+  AirPrint already works on iPhone/iPad. Enter the printer's IP/hostname, path (default `ipp/print`) and a name; leave
+  the PPD empty to use the Generic PostScript driver (prints to most network printers without a vendor driver), and
+  optionally set it as the default. macOS only; iPhones/iPads keep using the AirPrint type.
+
 ## 1.5.0 – 2026-12-25
 
 ### Per-App VPN (iPhone/iPad)

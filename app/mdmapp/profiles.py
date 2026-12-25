@@ -191,10 +191,10 @@ _RVALUE = {r["key"]: r["value"] for r in RESTRICTIONS}
 TYPES = {"passcode": "Passcode", "restrictions": "Restrictions", "certificate": "Certificate (trust a CA)",
          "vpn": "VPN (IKEv2 or WireGuard)", "mail": "Mail account (IMAP)", "exchange": "Exchange account",
          "notifications": "Notifications", "webclip": "Web clip (home screen link)", "firewall": "Firewall (Mac)",
-         "screenlock": "Screen lock (Mac)", "autoupdate": "Automatic updates (Mac)", "printer": "Printer (AirPrint)", "custom": "Custom (.mobileconfig)",
+         "screenlock": "Screen lock (Mac)", "autoupdate": "Automatic updates (Mac)", "printer": "Printer (AirPrint)", "printermac": "Printer, installed on Macs", "custom": "Custom (.mobileconfig)",
          "winpolicy": "Windows policies (Group Policy)"}
 NEEDS_ONE_PLATFORM = {"exchange"}           # different payload on Mac (EWS) and iPhone (EAS)
-TYPE_PLATFORM = {"firewall": "macos", "screenlock": "macos", "autoupdate": "macos", "winpolicy": "windows"}
+TYPE_PLATFORM = {"firewall": "macos", "screenlock": "macos", "autoupdate": "macos", "printermac": "macos", "winpolicy": "windows"}
 
 
 def _int(form, key, lo, hi):
@@ -418,6 +418,30 @@ def library_profile(ptype, name, form, platform="all", upload=None, ident=None):
             printer["ForceTLS"] = True
         p.update(PayloadType="com.apple.airprint", PayloadDisplayName=f"AirPrint: {ip_addr}",
                  AirPrint=[printer])
+    elif ptype == "printermac":
+        # Installed printer QUEUE on Macs (com.apple.mcxprinting). iPhone/iPad cannot install drivers - use the
+        # AirPrint type for those. UserPrinterList is a DICT keyed by a printer id (an array silently does nothing).
+        # Empty PPD -> macOS uses a Generic PostScript driver, which prints to most network printers without a vendor one.
+        proto = form.get("proto") if form.get("proto") in ("ipp", "ipps") else "ipp"
+        ip_addr = _host(form, "ip", "Printer IP or hostname")
+        rpath = (_txt(form, "resourcepath", 255) or "ipp/print").lstrip("/")
+        if not re.fullmatch(r"[A-Za-z0-9._~%!$&'()*+,;=:@/-]{1,255}", rpath):
+            raise ProfileError("Resource path / queue: e.g. ipp/print - letters, digits and / . _ - only")
+        disp = _txt(form, "displayname", 120, "Printer name")
+        uri = f"{proto}://{ip_addr}/{rpath}"
+        pid_key = re.sub(r"[^A-Za-z0-9_]", "_", disp) or "printer"
+        ppd = _txt(form, "ppdurl", 500)
+        if ppd and not re.match(r"^(https?|file)://", ppd):
+            raise ProfileError("PPD URL must start with https:// or file://")
+        entry = {"DeviceURI": uri, "DisplayName": disp,
+                 "PPDURL": ppd or "file://localhost/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Resources/Generic.ppd"}
+        loc = _txt(form, "location", 120)
+        if loc:
+            entry["Location"] = loc
+        p.update(PayloadType="com.apple.mcxprinting", PayloadDisplayName=f"Printer: {disp}",
+                 UserPrinterList={pid_key: entry})
+        if form.get("setdefault") == "1":
+            p["DefaultPrinter"] = {"DeviceURI": uri, "DisplayName": disp}
     elif ptype == "firewall":
         p.update(PayloadType="com.apple.security.firewall", PayloadDisplayName="Firewall", EnableFirewall=True,
                  BlockAllIncoming=form.get("BlockAllIncoming") == "1",

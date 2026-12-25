@@ -94,6 +94,16 @@
 <label>Port (optional, empty = default 631)<input name="port" inputmode="numeric" placeholder="631"></label>
 <label class="inline-label"><input type="checkbox" name="forcetls" value="1"> Require encrypted printing (IPPS / TLS)</label>
 <p class="note">After saving, open the <a href="/admin/profiles">Profiles</a> page and Deploy it to all devices.</p>
+{% elif ptype == 'printermac' %}
+<p class="note">Installs a printer <b>queue</b> on Macs (via <code>com.apple.mcxprinting</code>), so it is already in Printers &amp; Scanners with no "Add" step - the way AirPrint works on iPhone/iPad. For iPhones and iPads use the AirPrint type instead (iOS cannot install drivers). Leaving the PPD empty uses a Generic PostScript driver, which prints to most network printers without a vendor driver.</p>
+<label>Protocol<select name="proto"><option value="ipp">IPP (ipp://)</option><option value="ipps">IPP over TLS (ipps://)</option></select></label>
+<label>Printer IP or hostname<input name="ip" required placeholder="192.168.100.50"></label>
+<label>Resource path / queue<input name="resourcepath" placeholder="ipp/print" value="ipp/print"></label>
+<label>Name shown to users<input name="displayname" maxlength="120" required placeholder="Office printer"></label>
+<label>Location (optional)<input name="location" maxlength="120" placeholder="2nd floor"></label>
+<label class="inline-label"><input type="checkbox" name="setdefault" value="1"> Set as the default printer</label>
+<label>PPD URL (optional, advanced - empty = Generic PostScript)<input name="ppdurl" placeholder="https:// or file://"></label>
+<p class="note">After saving, open the <a href="/admin/profiles">Profiles</a> page and Deploy it to all Macs.</p>
 {% elif ptype == 'winpolicy' and not winmeta.count %}
 <p class="flash err">The Windows policy list isn't loaded yet - upload Microsoft's DDF zip under <a href="/admin/admins">Admins → Windows clients</a>.</p>
 {% elif ptype == 'winpolicy' %}
