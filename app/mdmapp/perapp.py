@@ -1,38 +1,99 @@
 """Per-App VPN wizard for iPhone/iPad: pick a device, a VPN and the apps - one button installs the VPN profile if it is
 missing and connects the apps to it. The VPN is any library profile with a com.apple.vpn.managed.applayer payload; what
-ties an app to it is the payload's VPNUUID in the app's attributes."""
+ties an app to it is the payload's VPNUUID in the app's attributes. The Wi-Fi networks on which the VPN stays off are an
+on-demand rule in the same payload."""
+import base64
 import plistlib
+import re
 import time
 
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import commands, db, managedapps, nanomdm
-from .web import (_lib_payload, _lib_profile, admin_ctx, admin_post, app, dname, enqueue, page, plat_ok, pop_flash,
-                  profiles_run, put_flash)
+from . import commands, db, managedapps, nanomdm, secretbox
+from .web import (_deployed_udids, _lib_payload, _lib_profile, admin_ctx, admin_post, app, dname, enqueue, page, plat_ok,
+                  pop_flash, profiles_run, put_flash)
 
 APPLAYER = "com.apple.vpn.managed.applayer"
 SAFARI = "com.apple.mobilesafari"            # cannot be connected as an app: the profile's SafariDomains decide
 OPEN = ("queued", "NotNow")                  # command states: the device has not carried it out yet
+MAX_WIFI = 50
 
 
-def vpn_of(row):
-    """The Per-App VPN of a library profile, or None. {id, name, title, uuid, app, starts}"""
-    if row["ptype"] != "custom" or not plat_ok(row["platform"], "ios"):
-        return None
+def _applayer(data):
+    """profile -> (plist, its first Per-App VPN payload, the dictionary with that VPN's on-demand settings), or None"""
     try:
-        content = plistlib.loads(_lib_payload(row)).get("PayloadContent") or []
+        profile = plistlib.loads(data)
+        content = profile.get("PayloadContent") or []
     except Exception:
         return None
     for item in content:
         if isinstance(item, dict) and item.get("PayloadType") == APPLAYER and isinstance(item.get("VPNUUID"), str):
-            vpn = item.get("VPN") if isinstance(item.get("VPN"), dict) else item.get("IKEv2") or {}
-            return {"id": row["id"], "name": row["name"], "title": str(item.get("UserDefinedName") or row["name"])[:120],
-                    "uuid": item["VPNUUID"], "app": str(item.get("VPNSubType") or "")[:200],
-                    # iOS 27 ignores OnDemandMatchAppEnabled unless OnDemandEnabled is set too
-                    "starts": bool(item.get("OnDemandMatchAppEnabled", True) and vpn.get("OnDemandEnabled"))}
+            return profile, item, next((item[k] for k in ("VPN", "IKEv2") if isinstance(item.get(k), dict)), {})
     return None
+
+
+def _starts(item, vpn):
+    # iOS 27 ignores OnDemandMatchAppEnabled unless OnDemandEnabled is set too
+    return bool(item.get("OnDemandMatchAppEnabled", True) and vpn.get("OnDemandEnabled"))
+
+
+def _rules(vpn):
+    return vpn["OnDemandRules"] if isinstance(vpn.get("OnDemandRules"), list) else []
+
+
+def _is_wifi_rule(rule):
+    """Off on some Wi-Fi networks and no other condition: the rule this page shows and changes. All others stay as they are."""
+    return (isinstance(rule, dict) and rule.get("Action") == "Disconnect" and rule.get("InterfaceTypeMatch", "WiFi") == "WiFi"
+            and isinstance(rule.get("SSIDMatch"), list) and bool(rule["SSIDMatch"])
+            and set(rule) <= {"Action", "InterfaceTypeMatch", "SSIDMatch"})
+
+
+def _wifi_of(vpn):
+    return list(dict.fromkeys(str(s) for r in _rules(vpn) if _is_wifi_rule(r) for s in r["SSIDMatch"]))
+
+
+def with_wifi(data, ssids):
+    """The profile with its VPN off on these Wi-Fi networks, and on no others. A Per-App VPN uses Disconnect rules only;
+    while one matches, the connected apps go around the VPN instead of losing their network."""
+    profile, _, vpn = _applayer(data)
+    old = _rules(vpn)
+    at = next((i for i, r in enumerate(old) if _is_wifi_rule(r)), 0)       # the first matching rule wins: keep the place
+    rules = [r for r in old if not _is_wifi_rule(r)]
+    if ssids:
+        rules.insert(at, {"Action": "Disconnect", "InterfaceTypeMatch": "WiFi", "SSIDMatch": list(ssids)})
+    if rules:
+        vpn["OnDemandRules"] = rules
+    else:
+        vpn.pop("OnDemandRules", None)
+    return plistlib.dumps(profile)
+
+
+def keep_wifi(old, new):
+    """A new file for a VPN of the library -> (file, networks taken over from the old one). An export of the VPN app does
+    not know the networks set here; a file with on-demand rules of its own is left alone."""
+    was, now = _applayer(old), _applayer(new)
+    ssids = _wifi_of(was[2]) if was else []
+    if not ssids or not now or not _starts(*now[1:]) or _rules(now[2]):
+        return new, []
+    return with_wifi(new, ssids), ssids
+
+
+def vpn_of(row):
+    """The Per-App VPN of a library profile, or None. {id, name, title, uuid, app, starts, wifi}"""
+    if row["ptype"] != "custom" or not plat_ok(row["platform"], "ios"):
+        return None
+    try:
+        found = _applayer(_lib_payload(row))
+    except Exception:                        # cannot be decrypted
+        return None
+    if not found:
+        return None
+    _, item, vpn = found
+    return {"id": row["id"], "name": row["name"], "title": str(item.get("UserDefinedName") or row["name"])[:120],
+            "uuid": item["VPNUUID"], "app": str(item.get("VPNSubType") or "")[:200], "starts": _starts(item, vpn),
+            "wifi": _wifi_of(vpn)}
 
 
 def vpns():
@@ -60,12 +121,14 @@ def _apps(d):
 
 
 def profile_state(c, d, prof):
-    """Is the current version of this library profile on the device? 'on', 'sending', 'failed' or 'missing'"""
+    """Is the current version of this library profile on the device? 'on', 'sending', 'failed', 'outdated' or 'missing'"""
     last = c.execute("""SELECT p.action, p.created, cm.status, cm.updated FROM profile_deployments p LEFT JOIN commands cm
                         ON cm.uuid=p.command_uuid WHERE p.profile_id=? AND p.udid=? ORDER BY p.created DESC LIMIT 1""",
                      (prof["id"], d["udid"])).fetchone()
-    if not last or last["action"] != "install" or last["created"] < (prof["updated"] or prof["created"]):
+    if not last or last["action"] != "install":
         return "missing"
+    if last["created"] < (prof["updated"] or prof["created"]):
+        return "outdated"
     if last["status"] in OPEN:
         return "sending"
     if last["status"] != "Acknowledged":
@@ -137,7 +200,8 @@ def perapp_page(request: Request, udid: str = "", vpn: int = 0):
         ctx["own"] = [a for a in apps if not a["id"].startswith("com.apple.")]
         ctx["apple"] = [a for a in apps if a["id"].startswith("com.apple.")]
         have = set(_apps(d))
-        listed = [dict(v, lacks=v["app"] if v["app"] and "." in v["app"] and v["app"] not in have else None) for v in listed]
+        listed = [dict(v, lacks=v["app"] if v["app"] and "." in v["app"] and v["app"] not in have else None,
+                       on=len(_deployed_udids(v["id"]))) for v in listed]
     chosen = vpn if vpn in {v["id"] for v in listed} else (listed[0]["id"] if len(listed) == 1 else None)
     return page(request, "perapp.html", sess, devs=devs, vpns=listed, chosen=chosen, result=pop_flash(sess, "perapp"), **ctx)
 
@@ -153,6 +217,12 @@ def perapp_status(request: Request, udid: str):
 async def perapp_connect(request: Request):
     ip, sess, form = await admin_post(request)
     return await run_in_threadpool(_connect, sess, ip, form)
+
+
+@app.post("/admin/perapp/wifi")
+async def perapp_wifi(request: Request):
+    ip, sess, form = await admin_post(request)
+    return await run_in_threadpool(_wifi, sess, ip, form)
 
 
 @app.post("/admin/perapp/disconnect")
@@ -191,6 +261,53 @@ def _request(sess, ip, d, bundle, name, uuid):
     return bool(push_err)
 
 
+def _wifi_form(form, v):
+    """The networks typed for this VPN, one per line. Raises ValueError."""
+    field = form.get(f"wifi-{v['id']}")
+    if not isinstance(field, str):
+        return v["wifi"]
+    ssids = list(dict.fromkeys(s for s in (line.strip() for line in re.split(r"\r\n|\r|\n", field)) if s))
+    for s in ssids:
+        if len(s.encode()) > 32 or re.search(r"[\x00-\x1f\x7f]", s):
+            raise ValueError(f"\"{s[:60]}\" cannot be the name of a Wi-Fi network (32 bytes at most, one name per line).")
+    if len(ssids) > MAX_WIFI:
+        raise ValueError(f"{MAX_WIFI} Wi-Fi networks at most.")
+    if ssids and not v["starts"]:
+        raise ValueError("This VPN does not start by itself, so Wi-Fi networks have no effect on it.")
+    return ssids
+
+
+def _save_wifi(sess, ip, v, ssids):
+    """Puts the networks into the library profile and sends it to every device that has it. -> text for the page, not sent"""
+    if ssids == v["wifi"]:
+        return None, []
+    data = with_wifi(_lib_payload(_lib_profile(v["id"])), ssids)
+    with db.conn() as c:
+        c.execute("UPDATE config_profiles SET payload_enc=?, updated=? WHERE id=?",
+                  (secretbox.seal(base64.b64encode(data).decode()), time.time(), v["id"]))
+    db.audit(sess["username"], ip, "perapp-wifi", v["name"], f"VPN off on: {', '.join(ssids) or '-'}")
+    text = f"\"{v['title']}\" is off on these Wi-Fi networks: {', '.join(ssids)}." if ssids else \
+        f"\"{v['title']}\" is used on every Wi-Fi network."
+    res = {"done": [], "skipped": []}
+    if _deployed_udids(v["id"]):             # removed and installed again: an update in place can keep the old rules
+        res = profiles_run(sess["username"], ip, [v["id"]], [], False, "repush")
+        if res["done"]:
+            text += f" Sent to {len(res['done'])} device{'s' if len(res['done']) > 1 else ''}."
+    return text, res["skipped"]
+
+
+def _wifi(sess, ip, form):
+    d = _pick(str(form.get("udid", "")))
+    v = next((v for v in vpns() if str(v["id"]) == str(form.get("vpn", ""))), None)
+    if not v:
+        return _done(sess, d, error="Choose a VPN.")
+    try:
+        saved, skipped = _save_wifi(sess, ip, v, _wifi_form(form, v))
+    except ValueError as e:
+        return _done(sess, d, v["id"], error=str(e))
+    return _done(sess, d, v["id"], saved=saved or "The Wi-Fi networks are unchanged.", skipped=skipped)
+
+
 def _connect(sess, ip, form):
     d = _pick(str(form.get("udid", "")))
     listed = vpns()
@@ -203,15 +320,25 @@ def _connect(sess, ip, form):
         return _done(sess, d, v["id"], error="Tick at least one app.")
     if v["app"] and "." in v["app"] and v["app"] not in apps:
         return _done(sess, d, v["id"], error=f"The app that runs this VPN ({v['app']}) is not on the device. Install it there first.")
-    done, skipped, pushfail = [], [], False
+    try:                                         # typed, but "Save" not pressed: it counts
+        saved, skipped = _save_wifi(sess, ip, v, _wifi_form(form, v))
+    except ValueError as e:
+        return _done(sess, d, v["id"], error=str(e))
+    done, pushfail, prof = [], False, _lib_profile(v["id"])
     with db.conn() as c:
-        state = profile_state(c, d, _lib_profile(v["id"]))
+        state = profile_state(c, d, prof)
         same = {r["bundle_id"] for r in c.execute("SELECT * FROM managed_apps WHERE udid=? AND vpnuuid=?", (d["udid"], v["uuid"]))
                 if r["state"] in managedapps.MANAGED and r["want"] in (None, v["uuid"])}
-    if state in ("missing", "failed"):           # first: the apps are cut off if they are tied to a VPN that is not there
-        res = profiles_run(sess["username"], ip, [v["id"]], [d["udid"]], False, "install")
-        if res["skipped"]:
-            return _done(sess, d, v["id"], error=f"The VPN profile was not sent, so no app was changed: {'; '.join(res['skipped'])}")
+    if state in ("missing", "failed", "outdated"):   # first: the apps are cut off if they are tied to a VPN that is not there
+        problem = None
+        try:
+            if state == "outdated":              # like _save_wifi: the new version may have other on-demand rules
+                enqueue(d["udid"], *commands.remove_profile(prof["identifier"])[:3], sess["username"])
+            problem = "; ".join(profiles_run(sess["username"], ip, [v["id"]], [d["udid"]], False, "install")["skipped"])
+        except nanomdm.NanoError as e:
+            problem = str(e)[:120]
+        if problem:
+            return _done(sess, d, v["id"], saved=saved, error=f"The VPN profile was not sent, so no app was changed: {problem}")
         done.append(f"VPN profile \"{v['name']}\"")
     for b in picked:
         if b == v["app"]:
@@ -224,7 +351,7 @@ def _connect(sess, ip, form):
                 done.append(apps[b])
             except nanomdm.NanoError as e:
                 skipped.append(f"{apps[b]}: {str(e)[:120]}")
-    return _done(sess, d, v["id"], done=done, skipped=skipped, pushfail=pushfail)
+    return _done(sess, d, v["id"], saved=saved, done=done, skipped=skipped, pushfail=pushfail)
 
 
 def _disconnect(sess, ip, form):

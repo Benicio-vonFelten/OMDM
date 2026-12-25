@@ -11,7 +11,11 @@
 <h2>2. VPN</h2>
 {% for v in vpns %}<label class="inline-label"><input type="radio" name="vpn" value="{{ v.id }}"{{ ' checked' if v.id == chosen }} required> <span><b>{{ v.title }}</b>{% if v.name != v.title %} <span class="note">{{ v.name }}</span>{% endif %}</span></label>
 <div class="pawarn">{% if v.lacks %}<p class="bad">The app that runs this VPN ({{ v.lacks }}) is not on this device. Install it there first.</p>{% endif %}
-{% if not v.starts %}<p class="bad">This VPN does not start by itself, so connected apps stay offline until someone starts it. To fix it, set OnDemandMatchAppEnabled and OnDemandEnabled in the profile and upload it again.</p>{% endif %}</div>
+{% if not v.starts %}<p class="bad">This VPN does not start by itself, so connected apps stay offline until someone starts it. To fix it, set OnDemandMatchAppEnabled and OnDemandEnabled in the profile and upload it again.</p>
+{% elif sess.role == 'admin' %}<label>Wi-Fi networks without the VPN<textarea name="wifi-{{ v.id }}" rows="{{ [[v.wifi|length + 1, 3]|max, 10]|min }}" placeholder="One name per line" autocapitalize="off" autocomplete="off" spellcheck="false">{{ v.wifi|join('\n') }}</textarea></label>
+<p class="note">On these networks the connected apps use the normal network. Write each name exactly as the device shows it: only the name is compared, so any network with that name counts.{% if v.on %} Saving removes the VPN from {{ 'the device that has it' if v.on == 1 else 'the %d devices that have it'|format(v.on) }} and installs it again, which interrupts the connected apps for a moment.{% endif %}</p>
+<p><button class="small grey" formaction="/admin/perapp/wifi">Save Wi-Fi networks</button></p>
+{% elif v.wifi %}<p class="note">Off on these Wi-Fi networks: {{ v.wifi|join(', ') }}</p>{% endif %}</div>
 {% else %}<p>No Per-App VPN in the library yet.</p>{% endfor %}
 {% if sess.role == 'admin' %}<p class="note"><a href="/admin/profiles/new?type=custom">Add a VPN profile</a> (a .mobileconfig file with a Per-App VPN).</p>{% endif %}
 <h2>3. Apps</h2>
@@ -24,6 +28,7 @@
 {% if d %}<section class="card" id="managed"><div class="row spread"><h2>Managed apps on {{ d|dname }}</h2>
 {% if sess.role == 'admin' %}<form method="post" action="/admin/perapp/check" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="udid" value="{{ d.udid }}"><button class="small grey">Check again</button></form>{% endif %}</div>
 {% if result %}{% if result.error %}<p class="flash err">{{ result.error }}</p>{% endif %}
+{% if result.saved %}<p class="good">{{ result.saved }}</p>{% endif %}
 {% if result.done %}<p class="good">Sent to the device: {{ result.done|join(', ') }}.{% if result.pushfail %} <span class="bad">The push to Apple failed - check the push certificate on the Admins page.</span>{% endif %}</p>{% endif %}
 {% if result.skipped %}<p class="bad">Not sent:</p><ul>{% for x in result.skipped %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}{% endif %}
 {% include "_perapp_status.html" %}</section>{% endif %}

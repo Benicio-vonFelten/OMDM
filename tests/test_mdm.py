@@ -2095,6 +2095,106 @@ def test_per_app_vpn_declined_failed_and_limits(client, per_app):
         assert c.execute("SELECT COUNT(*) FROM managed_apps WHERE udid=?", (IPHONE,)).fetchone()[0] == 0
 
 
+def vpn_rules(pid=None):
+    """On-demand rules of the VPN: in the library, or (without pid) in the profile sent last."""
+    from mdmapp import web
+    data = web._lib_payload(web._lib_profile(pid)) if pid else last_cmd("InstallProfile")["Command"]["Payload"]
+    return plistlib.loads(data)["PayloadContent"][0]["VPN"].get("OnDemandRules")
+
+
+def wifi_off(*ssids):
+    return {"Action": "Disconnect", "InterfaceTypeMatch": "WiFi", "SSIDMatch": list(ssids)}
+
+
+def save_networks(client, csrf, pid, text):
+    SENT.clear()
+    r = client.post("/admin/perapp/wifi", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "vpn": str(pid), f"wifi-{pid}": text})
+    assert r.status_code == 200
+    return r.text
+
+
+def replace_file(client, csrf, pid, data):
+    r = client.post(f"/admin/profiles/{pid}/edit", headers=LAN, data={"csrf": csrf, "name": "pa-office", "platform": "ios"},
+                    files={"file": ("v.mobileconfig", data)})
+    assert r.status_code == 200
+    return r.text
+
+
+def test_per_app_vpn_wifi_networks(client, per_app):
+    csrf, pid = per_app
+    # nobody has the profile: only the library changes; blank lines and repeats are dropped, commas and spaces belong to a name
+    html = save_networks(client, csrf, pid, "Home\r\n\r\n  Caf\u00e9, 2nd floor \r\nHome\r\n")
+    assert "is off on these Wi-Fi networks: Home, Caf\u00e9, 2nd floor." in html and SENT == []
+    assert vpn_rules(pid) == [wifi_off("Home", "Caf\u00e9, 2nd floor")]
+    assert ">Home\nCaf\u00e9, 2nd floor</textarea>" in html
+    # a device that gets the VPN gets the rule with it; the rest of the profile is untouched
+    connect(client, csrf, pid, "com.example.chat")
+    assert sent_types(IPHONE) == ["InstallProfile", "InstallApplication"] and vpn_rules() == [wifi_off("Home", "Caf\u00e9, 2nd floor")]
+    before, after = plistlib.loads(per_app_profile()), plistlib.loads(last_cmd("InstallProfile")["Command"]["Payload"])
+    del after["PayloadContent"][0]["VPN"]["OnDemandRules"]
+    assert before == after
+    ack(client, IPHONE, last_cmd("InstallProfile")["CommandUUID"])
+    # a change reaches the devices that have it, by removing it first: an update in place can keep the old rules
+    assert "Sent to 1 device." in save_networks(client, csrf, pid, "Office")
+    assert sent_types(IPHONE) == ["RemoveProfile", "InstallProfile"] and vpn_rules() == [wifi_off("Office")]
+    assert "unchanged" in save_networks(client, csrf, pid, "Office\n") and SENT == []
+    # typed but not saved: "Connect" takes it along and does not send the profile twice
+    r = client.post("/admin/perapp/connect", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "vpn": str(pid), "app": "com.example.mail",
+                                                                f"wifi-{pid}": "Office\nHome"})
+    assert r.status_code == 200 and sent_types(IPHONE) == ["RemoveProfile", "InstallProfile", "InstallApplication"]
+    assert vpn_rules() == [wifi_off("Office", "Home")] and "is off on these Wi-Fi networks: Office, Home. Sent to 1 device." in r.text
+    # a new export of the same VPN does not know the networks: they stay
+    assert "stays off on these Wi-Fi networks: Office, Home" in replace_file(client, csrf, pid, per_app_profile(title="Office VPN 2"))
+    assert vpn_rules(pid) == [wifi_off("Office", "Home")]
+    # that version was not sent yet: the page says so, and "Connect" replaces the old one completely
+    assert "is not on the device" in status(client)
+    SENT.clear()
+    connect(client, csrf, pid, "com.example.chat")
+    assert sent_types(IPHONE)[:2] == ["RemoveProfile", "InstallProfile"]
+    # a viewer reads the networks and cannot change them
+    mine = client.cookies.get("mdm_session")
+    try:
+        vcsrf = _login_as(client, "pa-viewer", "viewer")
+        html = client.get("/admin/perapp", params={"udid": IPHONE}, headers=LAN).text
+        assert "Off on these Wi-Fi networks: Office, Home" in html and "<textarea" not in html
+        r = client.post("/admin/perapp/wifi", headers=LAN, data={"csrf": vcsrf, "udid": IPHONE, "vpn": str(pid), f"wifi-{pid}": ""})
+        assert r.status_code == 403 and vpn_rules(pid) == [wifi_off("Office", "Home")]
+    finally:
+        client.cookies.set("mdm_session", mine)
+    # a profile that cannot be decrypted any more is left out, the page still opens
+    with db.conn() as c:
+        c.execute("UPDATE config_profiles SET payload_enc='broken' WHERE id=?", (pid,))
+    r = client.get("/admin/perapp", params={"udid": IPHONE}, headers=LAN)
+    assert r.status_code == 200 and "Office VPN" not in r.text
+
+
+def test_per_app_vpn_wifi_keeps_other_rules_and_checks_names(client, per_app):
+    csrf, pid = per_app
+    save_networks(client, csrf, pid, "Old")
+    # a file with rules of its own wins; they keep their place, only the simple Wi-Fi rule is shown and changed
+    other = [{"Action": "Connect", "SSIDMatch": ["Lab"]}, {**wifi_off("Lobby"), "DNSDomainMatch": ["example.com"]}]
+    own = plistlib.loads(per_app_profile())
+    own["PayloadContent"][0]["VPN"]["OnDemandRules"] = [*other, wifi_off("Home"), {"Action": "Ignore"}]
+    assert "stays off" not in replace_file(client, csrf, pid, plistlib.dumps(own))
+    assert ">Home</textarea>" in client.get("/admin/perapp", params={"udid": IPHONE, "vpn": pid}, headers=LAN).text
+    save_networks(client, csrf, pid, "Depot")
+    assert vpn_rules(pid) == [*other, wifi_off("Depot"), {"Action": "Ignore"}]
+    assert "is used on every Wi-Fi network" in save_networks(client, csrf, pid, "")
+    assert vpn_rules(pid) == [*other, {"Action": "Ignore"}]
+    # what cannot be a network name changes nothing, neither here nor on the way through "Connect"
+    for bad in ("x" * 33, "\u4e2d" * 11, "a\x07b"):
+        assert "cannot be the name" in save_networks(client, csrf, pid, "Home\n" + bad) and SENT == []
+    assert "50 Wi-Fi networks at most" in save_networks(client, csrf, pid, "\n".join(f"n{i}" for i in range(51)))
+    r = client.post("/admin/perapp/connect", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "vpn": str(pid), "app": "com.example.chat",
+                                                                f"wifi-{pid}": "x" * 33})
+    assert "cannot be the name" in r.text and SENT == []
+    # without on-demand the rule would do nothing: no field, and no rule either
+    manual = add_per_app_profile(client, csrf, "pa-manual", per_app_profile("77777777-2222-4333-8444-555555555555", "t.manual", ondemand=0))
+    assert f'name="wifi-{manual}"' not in client.get("/admin/perapp", params={"udid": IPHONE}, headers=LAN).text
+    assert "does not start by itself" in save_networks(client, csrf, manual, "Home") and vpn_rules(manual) is None
+    assert vpn_rules(pid) == [*other, {"Action": "Ignore"}]
+
+
 def test_per_app_vpn_refuses_and_warns(client, per_app):
     csrf, pid = per_app
     # "Check again" keeps the page refreshing until the answer is in, although no app is waiting
@@ -2118,4 +2218,4 @@ def test_per_app_vpn_refuses_and_warns(client, per_app):
     # an unknown or unapproved device has no page, a viewer changes nothing
     assert client.get("/admin/perapp", params={"udid": "nope"}, headers=LAN).status_code == 404
     from mdmapp import roles
-    assert [roles.needed("/admin/perapp/" + a, {}) for a in ("connect", "disconnect", "check")] == ["admin"] * 3
+    assert [roles.needed("/admin/perapp/" + a, {}) for a in ("connect", "disconnect", "check", "wifi")] == ["admin"] * 4

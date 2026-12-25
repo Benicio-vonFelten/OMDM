@@ -1670,6 +1670,7 @@ async def profile_edit(request: Request, pid: int):
         platform = row["platform"]
     try:
         ident, data, stored = await _build_lib_profile(form, row["ptype"], name, platform, existing=row)
+        data, wifi = perapp.keep_wifi(_lib_payload(row), data) if row["ptype"] == "custom" else (data, [])
     except profiles.ProfileError as e:
         stored0 = json.loads(secretbox.open_(row["form_enc"])) if row["form_enc"] else None
         return _profile_form_page(request, sess, row["ptype"], error=str(e), edit=row,
@@ -1682,7 +1683,8 @@ async def profile_edit(request: Request, pid: int):
                                                secretbox.seal(json.dumps(stored)), time.time(), pid))
     db.audit(sess["username"], ip, "profile-edit", name, f"{row['ptype']} {platform} {ident}")
     n = len(_deployed_udids(pid))
-    put_flash(sess, "profiles", {"title": f"Saved \"{name}\"", "done": [], "skipped": [],
+    kept = f" - its VPN stays off on these Wi-Fi networks: {', '.join(wifi)}" if wifi else ""
+    put_flash(sess, "profiles", {"title": f"Saved \"{name}\"{kept}", "done": [], "skipped": [],
                                  "repush": {"pid": pid, "count": n} if n else None})
     return RedirectResponse("/admin/profiles", status_code=303)
 
