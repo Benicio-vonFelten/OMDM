@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/packages", "Mac packages"), ("/admin/store", "App Store"), ("/admin/perapp", "Per-App VPN"), ("/admin/apps", "Installed on devices")], "/admin/perapp") }}
+{% macro applist(xs) %}<div class="devpick">{% for a in xs %}<label class="inline-label paapp"><input type="checkbox" name="app" value="{{ a.id }}"> <span>{{ a.name }}{% if a.now %} <span class="pill good">{{ a.now }}</span>{% endif %}</span></label>{% endfor %}</div>{% endmacro %}
+<section class="card"><h1>Per-App VPN</h1>
+<p class="note">Only the apps you pick use the VPN; everything else on the iPhone or iPad keeps its normal network.</p>
+<h2>1. Device</h2>
+{% if devs %}<form method="get" action="/admin/perapp" class="row"><select name="udid" aria-label="Device" id="padevice">{% if not d %}<option value="">Choose a device</option>{% endif %}
+{% for x in devs %}<option value="{{ x.udid }}"{{ ' selected' if d and x.udid == d.udid }}>{{ x|dname }}</option>{% endfor %}</select><button class="grey" id="pago">Show</button></form>
+{% else %}<p>No approved iPhone or iPad yet. <a href="/admin/enroll">Enroll one</a> first.</p>{% endif %}
+{% if d %}
+<form method="post" action="/admin/perapp/connect" id="paform"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="udid" value="{{ d.udid }}">
+<h2>2. VPN</h2>
+{% for v in vpns %}<label class="inline-label"><input type="radio" name="vpn" value="{{ v.id }}"{{ ' checked' if v.id == chosen }} required> <span><b>{{ v.title }}</b>{% if v.name != v.title %} <span class="note">{{ v.name }}</span>{% endif %}</span></label>
+<div class="pawarn">{% if v.lacks %}<p class="bad">The app that runs this VPN ({{ v.lacks }}) is not on this device. Install it there first.</p>{% endif %}
+{% if not v.starts %}<p class="bad">This VPN does not start by itself, so connected apps stay offline until someone starts it. To fix it, set OnDemandMatchAppEnabled and OnDemandEnabled in the profile and upload it again.</p>{% endif %}</div>
+{% else %}<p>No Per-App VPN in the library yet.</p>{% endfor %}
+{% if sess.role == 'admin' %}<p class="note"><a href="/admin/profiles/new?type=custom">Add a VPN profile</a> (a .mobileconfig file with a Per-App VPN).</p>{% endif %}
+<h2>3. Apps</h2>
+{% if own or apple %}<p><input type="search" id="pafilter" placeholder="Search apps" aria-label="Search apps" autocomplete="off"></p>
+{{ applist(own) }}
+{% if apple %}<details id="paapple"><summary>Apple apps ({{ apple|length }})</summary><p class="note">Safari is not listed: which websites use the VPN is set in the profile (SafariDomains).</p>{{ applist(apple) }}</details>{% endif %}
+{% else %}<p>The device has not reported its apps yet. Press "Refresh inventory" on its <a href="/admin/devices/{{ d.udid }}">device page</a>, then come back.</p>{% endif %}
+{% if sess.role == 'admin' %}<div class="row"><button class="ok"{{ ' disabled' if not vpns or not (own or apple) }}>Connect ticked apps</button> <span class="note" id="pacount"></span></div>{% endif %}
+<p class="note">The user is asked once per app to let this server manage it. A connected app has no network while the VPN cannot connect; press Disconnect to give it the normal network back.</p></form>{% endif %}</section>
+{% if d %}<section class="card" id="managed"><div class="row spread"><h2>Managed apps on {{ d|dname }}</h2>
+{% if sess.role == 'admin' %}<form method="post" action="/admin/perapp/check" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="udid" value="{{ d.udid }}"><button class="small grey">Check again</button></form>{% endif %}</div>
+{% if result %}{% if result.error %}<p class="flash err">{{ result.error }}</p>{% endif %}
+{% if result.done %}<p class="good">Sent to the device: {{ result.done|join(', ') }}.{% if result.pushfail %} <span class="bad">The push to Apple failed - check the push certificate on the Admins page.</span>{% endif %}</p>{% endif %}
+{% if result.skipped %}<p class="bad">Not sent:</p><ul>{% for x in result.skipped %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}{% endif %}
+{% include "_perapp_status.html" %}</section>{% endif %}
+<script src="/static/perapp.js?v={{ asset_v('perapp.js') }}"></script>
+{% endblock %}

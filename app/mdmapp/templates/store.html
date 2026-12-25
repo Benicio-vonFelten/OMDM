@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/packages", "Mac packages"), ("/admin/store", "App Store"), ("/admin/apps", "Installed on devices")], "/admin/store") }}
+{% extends "base.html" %}{% block body %}{% from "_tabs.html" import tabs %}{{ tabs([("/admin/packages", "Mac packages"), ("/admin/store", "App Store"), ("/admin/perapp", "Per-App VPN"), ("/admin/apps", "Installed on devices")], "/admin/store") }}
 {% if result %}<section class="card"><h2>{{ result.action }}</h2>
 {% if result.error %}<p class="flash err">{{ result.error }}</p>{% endif %}
 {% if result.done %}<p class="good">Queued {{ result.done|length }} command{{ '' if result.done|length == 1 else 's' }}{% if result.pushfail %} <span class="bad">(push to Apple failed - check the APNs certificate)</span>{% endif %}:</p>

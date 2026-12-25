@@ -77,3 +77,4 @@ form.storedev{border-top:1px solid #e2e5eb;padding:8px 0}
 table.cfg th:nth-child(1){width:26%}table.cfg th:nth-child(2){width:110px}table.cfg th:nth-child(4){width:110px}table.cfg th:nth-child(5){width:50px}
 .pill.supo{background:#fff4e0;color:#8a5a00;border:1px solid #e8c88a;font-size:11px;margin-left:4px;white-space:nowrap}
 form.osupd{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}form.osupd label{margin:0}
+.inline-label:has(input:not(:checked))+.pawarn{display:none}.pill.wait{background:#fff3cd;color:#7a5b00}.paapp[hidden]{display:none}#pafilter{max-width:320px}#paform h2{margin-top:18px}

@@ -201,6 +201,7 @@ Status: <span class="{{ osup_state[1] }}"><b>{{ osup_state[0] }}</b></span>{% if
 
 {% set can_rm = d.status == 'approved' and sess.role == 'admin' %}
 <section class="card" id="apps"><details{% if request.query_params.get('apps') %} open{% endif %}><summary><h2 class="inline">Apps ({{ apps|length }})</h2></summary>
+{% if can_rm and ios %}<p><a class="button" href="/admin/perapp?udid={{ d.udid }}">Connect apps to a Per-App VPN</a></p>{% endif %}
 {% if can_rm %}<form method="post" action="/admin/devices/{{ d.udid }}/app-remove" id="appsform">{{ csrf() }}{% endif %}
 <table class="list">{% if can_rm %}<tr><th><input type="checkbox" id="appsall" aria-label="Select all apps" title="Select all"></th><th>Name</th><th>Version</th><th>Bundle ID</th><th></th></tr>{% endif %}
 {% for a in apps|byname %}<tr>{% if can_rm %}<td>{% if a.id %}<input type="checkbox" name="bundle_id" value="{{ a.id }}" class="appsel" aria-label="Select {{ a.name }}">{% endif %}</td>{% endif %}<td>{{ a.name }}</td><td>{{ a.version or '' }}</td><td><code>{{ a.id }}</code></td>

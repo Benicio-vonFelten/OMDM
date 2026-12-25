@@ -50,6 +50,11 @@ CREATE TABLE IF NOT EXISTS store_apps (            -- App Store apps for iPhone/
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, itunes_id INTEGER UNIQUE NOT NULL, bundle_id TEXT, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS store_overrides (       -- per-device values of an app's "per device" settings (encrypted JSON)
   udid TEXT NOT NULL, app_id INTEGER NOT NULL, data_enc TEXT NOT NULL, PRIMARY KEY (udid, app_id));
+CREATE TABLE IF NOT EXISTS managed_apps (          -- managed apps of an iPhone/iPad as last reported (managedapps.py)
+  udid TEXT NOT NULL, bundle_id TEXT NOT NULL, state TEXT NOT NULL,
+  vpnuuid TEXT,                                    -- reported: NULL = not read yet, '' = no VPN
+  want TEXT, command_uuid TEXT,                    -- what the admin asked for last ('' = no VPN), and the command that asks
+  updated REAL NOT NULL, PRIMARY KEY (udid, bundle_id));
 CREATE TABLE IF NOT EXISTS ip_history (
   udid TEXT NOT NULL, ip TEXT NOT NULL, first_seen REAL NOT NULL, last_seen REAL NOT NULL,
   geo TEXT, PRIMARY KEY (udid, ip));

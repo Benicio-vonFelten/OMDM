@@ -1,0 +1,7 @@
+<div id="pastatus" data-pending="{{ '1' if pending else '0' }}" data-udid="{{ d.udid }}">
+{% for v in used if v.state != 'on' %}<p class="{{ 'bad' if v.state in ('failed', 'missing') else 'note' }}">{% if v.state == 'sending' %}The VPN profile "{{ v.name }}" is on its way to the device.{% elif v.state == 'failed' %}The device refused the VPN profile "{{ v.name }}", so the apps below have no network. Open the <a href="/admin/devices/{{ d.udid }}">device page</a> for the reason, then connect them again.{% else %}The current version of the VPN profile "{{ v.name }}" is not on the device. Connect an app again to send it.{% endif %}</p>{% endfor %}
+{% if rows %}<table class="list"><tr><th>App</th><th>Status</th><th></th></tr>
+{% for r in rows %}<tr><td><b>{{ r.name }}</b><br><span class="note">{{ r.id }}</span></td>
+<td><span class="pill {{ {'good': 'good', 'bad': 'bad', 'wait': 'wait'}.get(r.css, '') }}">{{ r.text }}</span> <span class="note">{{ r.hint }}</span></td>
+<td>{% if r.vpn and sess.role == 'admin' %}<form method="post" action="/admin/perapp/disconnect" class="inline"><input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="udid" value="{{ d.udid }}"><button class="small grey" name="app" value="{{ r.id }}">Disconnect</button></form>{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="note">No managed apps known on this device yet.</p>{% endif %}</div>
