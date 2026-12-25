@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.0 – 2026-12-25
+
+### Per-App VPN (iPhone/iPad)
+- New **Apps – Per-App VPN** page: pick a device, a VPN profile from the library and the apps that should use it;
+  one button installs the profile if it is missing and connects the apps. No more hand-written custom command, with a
+  2FA code, per app.
+- The VPN is any library profile with a `com.apple.vpn.managed.applayer` payload; its `VPNUUID` is written into each
+  chosen app's attributes.
+- An app that is not managed yet is taken over by bundle ID (`InstallApplication` + `ChangeManagementState: Managed`),
+  which works on unsupervised devices. The user accepts once per app; `ManagementFlags` is 0, so the app stays when the
+  MDM is removed. An already-managed app only gets new `ApplicationAttributes`, with no prompt. Disconnect clears it.
+- iOS reports a refusal only once, so after a request the device is asked for `ManagedApplicationList` a few times over
+  about five minutes and every answer is kept (new `managed_apps` table). The page shows per app: waiting for the user,
+  connected, declined, or failed with Apple's reason.
+- Admin only; every change is in the audit log. Contributed by @zaczh (#5).
+
+### Printer rollout (AirPrint)
+- New **Printer (AirPrint)** type under New profile: enter the printer's IP or hostname, resource path (default
+  `ipp/print`), an optional port and whether to require TLS. It builds a `com.apple.airprint` profile that works on
+  iPhone, iPad and Mac, so Profiles – Deploy – all devices rolls one printer out to the whole fleet.
+
+### Upgrading
+- Docker setup: `docker compose pull && docker compose up -d`
+- `install.sh` setup: `git pull && docker compose pull && docker compose up -d`
+- The `managed_apps` table is created automatically on start.
+
 ## 1.4.1-beta.1 – 2026-12-09
 
 Website only – the MDM app is unchanged from 1.4.0.

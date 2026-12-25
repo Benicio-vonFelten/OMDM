@@ -191,7 +191,7 @@ _RVALUE = {r["key"]: r["value"] for r in RESTRICTIONS}
 TYPES = {"passcode": "Passcode", "restrictions": "Restrictions", "certificate": "Certificate (trust a CA)",
          "vpn": "VPN (IKEv2 or WireGuard)", "mail": "Mail account (IMAP)", "exchange": "Exchange account",
          "notifications": "Notifications", "webclip": "Web clip (home screen link)", "firewall": "Firewall (Mac)",
-         "screenlock": "Screen lock (Mac)", "autoupdate": "Automatic updates (Mac)", "custom": "Custom (.mobileconfig)",
+         "screenlock": "Screen lock (Mac)", "autoupdate": "Automatic updates (Mac)", "printer": "Printer (AirPrint)", "custom": "Custom (.mobileconfig)",
          "winpolicy": "Windows policies (Group Policy)"}
 NEEDS_ONE_PLATFORM = {"exchange"}           # different payload on Mac (EWS) and iPhone (EAS)
 TYPE_PLATFORM = {"firewall": "macos", "screenlock": "macos", "autoupdate": "macos", "winpolicy": "windows"}
@@ -404,6 +404,20 @@ def library_profile(ptype, name, form, platform="all", upload=None, ident=None):
         p.update(PayloadType="com.apple.webClip.managed", PayloadDisplayName=f"Web clip: {_txt(form, 'label', 40, 'Label')}",
                  Label=_txt(form, "label", 40, "Label"), URL=url, IsRemovable=form.get("removable") == "1",
                  FullScreen=form.get("fullscreen") == "1")
+    elif ptype == "printer":
+        # AirPrint printer (com.apple.airprint): works on iPhone, iPad and Mac, so one profile covers every device.
+        ip_addr = _host(form, "ip", "Printer IP or hostname")
+        rpath = (_txt(form, "resourcepath", 255) or "ipp/print").lstrip("/")
+        if not re.fullmatch(r"[A-Za-z0-9._~%!$&'()*+,;=:@/-]{1,255}", rpath):
+            raise ProfileError("Resource path: e.g. ipp/print - letters, digits and / . _ - only")
+        printer = {"IPAddress": ip_addr, "ResourcePath": rpath}
+        port = _int(form, "port", 1, 65535)
+        if port:
+            printer["Port"] = port
+        if form.get("forcetls") == "1":
+            printer["ForceTLS"] = True
+        p.update(PayloadType="com.apple.airprint", PayloadDisplayName=f"AirPrint: {ip_addr}",
+                 AirPrint=[printer])
     elif ptype == "firewall":
         p.update(PayloadType="com.apple.security.firewall", PayloadDisplayName="Firewall", EnableFirewall=True,
                  BlockAllIncoming=form.get("BlockAllIncoming") == "1",

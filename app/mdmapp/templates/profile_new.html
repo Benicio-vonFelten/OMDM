@@ -87,6 +87,13 @@
 <label>URL<input name="url" type="url" required placeholder="https://"></label>
 <label class="inline-label"><input type="checkbox" name="removable" value="1" checked> User can remove it</label>
 <label class="inline-label"><input type="checkbox" name="fullscreen" value="1"> Open full screen (iPhone / iPad)</label>
+{% elif ptype == 'printer' %}
+<p class="note">Rolls out an <b>AirPrint</b> printer to iPhones, iPads and Macs. The printer must be reachable on the device's network. Find its IP in your router; the resource path is usually <code>ipp/print</code> for AirPrint / IPP printers (some HP models use <code>ipp/printer</code>, older print queues look like <code>printers/Name</code>).</p>
+<label>Printer IP or hostname<input name="ip" required placeholder="192.168.100.50"></label>
+<label>Resource path<input name="resourcepath" placeholder="ipp/print" value="ipp/print"></label>
+<label>Port (optional, empty = default 631)<input name="port" inputmode="numeric" placeholder="631"></label>
+<label class="inline-label"><input type="checkbox" name="forcetls" value="1"> Require encrypted printing (IPPS / TLS)</label>
+<p class="note">After saving, open the <a href="/admin/profiles">Profiles</a> page and Deploy it to all devices.</p>
 {% elif ptype == 'winpolicy' and not winmeta.count %}
 <p class="flash err">The Windows policy list isn't loaded yet - upload Microsoft's DDF zip under <a href="/admin/admins">Admins → Windows clients</a>.</p>
 {% elif ptype == 'winpolicy' %}
