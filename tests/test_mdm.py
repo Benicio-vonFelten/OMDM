@@ -2106,11 +2106,15 @@ def wifi_off(*ssids):
     return {"Action": "Disconnect", "InterfaceTypeMatch": "WiFi", "SSIDMatch": list(ssids)}
 
 
-def save_networks(client, csrf, pid, text):
+def save_lists(client, csrf, pid, **fields):
     SENT.clear()
-    r = client.post("/admin/perapp/wifi", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "vpn": str(pid), f"wifi-{pid}": text})
+    r = client.post("/admin/perapp/save", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "vpn": str(pid), **fields})
     assert r.status_code == 200
     return r.text
+
+
+def save_networks(client, csrf, pid, text):
+    return save_lists(client, csrf, pid, **{f"wifi-{pid}": text})
 
 
 def replace_file(client, csrf, pid, data):
@@ -2137,7 +2141,7 @@ def test_per_app_vpn_wifi_networks(client, per_app):
     # a change reaches the devices that have it, by removing it first: an update in place can keep the old rules
     assert "Sent to 1 device." in save_networks(client, csrf, pid, "Office")
     assert sent_types(IPHONE) == ["RemoveProfile", "InstallProfile"] and vpn_rules() == [wifi_off("Office")]
-    assert "unchanged" in save_networks(client, csrf, pid, "Office\n") and SENT == []
+    assert "Nothing was changed" in save_networks(client, csrf, pid, "Office\n") and SENT == []
     # typed but not saved: "Connect" takes it along and does not send the profile twice
     r = client.post("/admin/perapp/connect", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "vpn": str(pid), "app": "com.example.mail",
                                                                 f"wifi-{pid}": "Office\nHome"})
@@ -2151,13 +2155,15 @@ def test_per_app_vpn_wifi_networks(client, per_app):
     SENT.clear()
     connect(client, csrf, pid, "com.example.chat")
     assert sent_types(IPHONE)[:2] == ["RemoveProfile", "InstallProfile"]
-    # a viewer reads the networks and cannot change them
+    # a viewer reads both lists and cannot change them
+    save_lists(client, csrf, pid, **{f"safari-{pid}": "example.com"})
     mine = client.cookies.get("mdm_session")
     try:
         vcsrf = _login_as(client, "pa-viewer", "viewer")
         html = client.get("/admin/perapp", params={"udid": IPHONE}, headers=LAN).text
         assert "Off on these Wi-Fi networks: Office, Home" in html and "<textarea" not in html
-        r = client.post("/admin/perapp/wifi", headers=LAN, data={"csrf": vcsrf, "udid": IPHONE, "vpn": str(pid), f"wifi-{pid}": ""})
+        assert "Websites that use it in Safari: example.com" in html
+        r = client.post("/admin/perapp/save", headers=LAN, data={"csrf": vcsrf, "udid": IPHONE, "vpn": str(pid), f"wifi-{pid}": ""})
         assert r.status_code == 403 and vpn_rules(pid) == [wifi_off("Office", "Home")]
     finally:
         client.cookies.set("mdm_session", mine)
@@ -2195,6 +2201,73 @@ def test_per_app_vpn_wifi_keeps_other_rules_and_checks_names(client, per_app):
     assert vpn_rules(pid) == [*other, {"Action": "Ignore"}]
 
 
+def safari_sites(pid=None):
+    """Websites that use the VPN in Safari: in the library, or (without pid) in the profile sent last."""
+    from mdmapp import web
+    data = web._lib_payload(web._lib_profile(pid)) if pid else last_cmd("InstallProfile")["Command"]["Payload"]
+    return plistlib.loads(data)["PayloadContent"][0].get("SafariDomains")
+
+
+def save_sites(client, csrf, pid, text):
+    return save_lists(client, csrf, pid, **{f"safari-{pid}": text})
+
+
+def test_per_app_vpn_safari_websites(client, per_app):
+    csrf, pid = per_app
+    # a domain or an address copied from the browser; repeats are dropped; the networks are another field and stay
+    save_networks(client, csrf, pid, "Home")
+    html = save_sites(client, csrf, pid, "Example.com\r\n\r\nhttps://wiki.example.org:8443/start?x=1#top\n *.example.net \nexample.com.\n")
+    want = ["example.com", "wiki.example.org", "*.example.net"]
+    assert safari_sites(pid) == want and vpn_rules(pid) == [wifi_off("Home")] and SENT == []
+    assert ">" + "\n".join(want) + "</textarea>" in html
+    assert "Safari uses &#34;Office VPN&#34; for " + ", ".join(want) + "." in html and "does not have the VPN yet" in html
+    assert "<b>Safari</b>" not in status(client)
+    # Safari alone needs no app: "Connect" brings the profile, unchanged but for the two lists
+    connect(client, csrf, pid)
+    assert sent_types(IPHONE) == ["InstallProfile"] and safari_sites() == want
+    before, after = plistlib.loads(per_app_profile()), plistlib.loads(last_cmd("InstallProfile")["Command"]["Payload"])
+    del after["PayloadContent"][0]["SafariDomains"], after["PayloadContent"][0]["VPN"]["OnDemandRules"]
+    assert before == after
+    assert "is on its way" in status(client) and 'data-pending="1"' in status(client) and "<b>Safari</b>" not in status(client)
+    ack(client, IPHONE, last_cmd("InstallProfile")["CommandUUID"])
+    assert "<b>Safari</b>" in status(client) and "Office VPN, for example.com, wiki.example.org, *.example.net" in status(client)
+    SENT.clear()
+    assert "This device has &#34;Office VPN&#34; already." in connect(client, csrf, pid) and SENT == []
+    # both lists changed at once: the devices get the profile once
+    html = save_lists(client, csrf, pid, **{f"safari-{pid}": "example.com", f"wifi-{pid}": "Office"})
+    assert sent_types(IPHONE) == ["RemoveProfile", "InstallProfile"] and "Sent to 1 device." in html and "VPN yet" not in html
+    assert safari_sites() == ["example.com"] and vpn_rules() == [wifi_off("Office")]
+    # a new export of the same VPN does not know the websites: they stay; a file with its own list wins, even an empty one
+    html = replace_file(client, csrf, pid, per_app_profile(title="Office VPN 2"))
+    assert "these Wi-Fi networks: Office; Safari still uses its VPN for: example.com" in html and safari_sites(pid) == ["example.com"]
+    own = plistlib.loads(per_app_profile())
+    for listed in (["Intranet", "a.example.com"], []):
+        own["PayloadContent"][0]["SafariDomains"] = listed
+        assert "still uses" not in replace_file(client, csrf, pid, plistlib.dumps(own)) and safari_sites(pid) == listed
+
+
+def test_per_app_vpn_safari_checks_websites(client, per_app):
+    csrf, pid = per_app
+    own = plistlib.loads(per_app_profile())
+    own["PayloadContent"][0]["SafariDomains"] = ["Intranet"]
+    replace_file(client, csrf, pid, plistlib.dumps(own))
+    # what the file brought along stays as it is, new lines have to be a domain
+    save_sites(client, csrf, pid, "Intranet\nm\u00fcnchen.example")
+    assert safari_sites(pid) == ["Intranet", "xn--mnchen-3ya.example"]
+    for bad in ("com", "*", "*.com", "192.0.2.1", "a b.example", "example..com", "https://", "-a.example", "x" * 64 + ".example",
+                "a." * 200 + "example", "exa_mple.c<b>"):
+        html = save_sites(client, csrf, pid, "example.com\n" + bad)
+        assert "is not the domain of a website" in html and "<b>." not in html and safari_sites(pid)[0] == "Intranet"
+    assert "200 websites at most" in save_sites(client, csrf, pid, "\n".join(f"n{i}.example" for i in range(201)))
+    r = client.post("/admin/perapp/connect", headers=LAN, data={"csrf": csrf, "udid": IPHONE, "vpn": str(pid), "app": "com.example.chat",
+                                                                f"safari-{pid}": "com"})
+    assert "is not the domain of a website" in r.text and SENT == []
+    # a long list is shortened in messages; no list, no key in the profile
+    assert "for n0.example, n1.example, n2.example, n3.example, n4.example and 195 more." in save_sites(
+        client, csrf, pid, "\n".join(f"n{i}.example" for i in range(200)))
+    assert "Safari does not use" in save_sites(client, csrf, pid, "") and safari_sites(pid) is None
+
+
 def test_per_app_vpn_refuses_and_warns(client, per_app):
     csrf, pid = per_app
     # "Check again" keeps the page refreshing until the answer is in, although no app is waiting
@@ -2218,4 +2291,4 @@ def test_per_app_vpn_refuses_and_warns(client, per_app):
     # an unknown or unapproved device has no page, a viewer changes nothing
     assert client.get("/admin/perapp", params={"udid": "nope"}, headers=LAN).status_code == 404
     from mdmapp import roles
-    assert [roles.needed("/admin/perapp/" + a, {}) for a in ("connect", "disconnect", "check", "wifi")] == ["admin"] * 4
+    assert [roles.needed("/admin/perapp/" + a, {}) for a in ("connect", "disconnect", "check", "save")] == ["admin"] * 4
